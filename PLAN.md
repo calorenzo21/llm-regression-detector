@@ -8,9 +8,9 @@
 
 ## Estado
 
-- **Fase actual:** 1 — Feature bajo test
-- **Sesión en curso:** 1.3 (la feature: clasificador que llama al modelo)
-- **Última sesión completada:** 1.2 (prompts YAML + `PromptConfig` + `load_prompt`) — 2026-07-08
+- **Fase actual:** 2 — Golden dataset
+- **Sesión en curso:** 2.1 (esquema de un caso de test)
+- **Última sesión completada:** 1.3 (clasificador con Ollama + salida estructurada) — 2026-07-08 → **✅ Fase 1 COMPLETA**
 - **Enfoque de arquitectura:** empezamos **plano** y refactorizamos a puertos/adaptadores (hexagonal) cuando aparezca el dolor del acoplamiento. Ver D3 y la sección "Hoja de ruta de refactor" abajo.
 
 ## Cómo trabajamos este plan
@@ -48,8 +48,9 @@
 - [x] **1.1** Estructura del repo + entorno (venv, dependencias, `.env`, `.gitignore`, git init). *(2026-07-06)*
 - [x] **1.2** Prompts versionados en YAML (`/prompts`) + contrato `PromptConfig`/`Example` con Pydantic (`models.py`) + función `load_prompt` (`loader.py`) que lee y valida el YAML. *(2026-07-08)*
   - Conceptos vistos: YAML (bloques, listas de objetos, `\|` multilínea); Pydantic valida tipos en runtime (un `@dataclass` no); `**` desempaqueta dict→kwargs; import relativo `.` vs absoluto; `with` para cerrar recursos; nombrar por responsabilidad (`models.py` vs `loader.py`).
-- [ ] **1.3** La feature: función que lee un email y devuelve categoría (`billing`, `technical`, `account`, `general`) + resumen de una frase, con el prompt como parámetro configurable. Salida JSON estructurada.
-  - Conceptos: structured outputs, manejo de errores de parseo, temperatura y determinismo.
+- [x] **1.3** La feature: `classifier(email, prompt)` en `classifier.py` — construye mensajes (system + few-shots como pares user/assistant en JSON + email), llama a Ollama con `format=ClassifierOutput.model_json_schema()`, parsea con `model_validate_json`. Salida `ClassifierOutput` (categoría restringida por enum + resumen). *(2026-07-08)*
+  - Conceptos vistos: salida estructurada guiada por schema; roles system/user/assistant; few-shots como turnos de ejemplo; **"corre ≠ correcto"** (el bug silencioso del email hardcodeado).
+  - ⚠️ **Pendiente para Fase 3 (crítico para regresiones):** fijar **temperatura=0 / seed** para que el modelo sea determinista — si no, el mismo email da respuestas distintas entre runs y no podrás distinguir una regresión real del ruido aleatorio. También: manejo de errores de parseo (por ahora fail-loud).
 
 ## Fase 2 — Golden dataset *(guía: días 2–4)*
 

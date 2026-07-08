@@ -2,6 +2,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 from datetime import datetime
 from enum import StrEnum
+from typing import TypedDict
 
 # ======= PROMPT ENTITY ===============
 class Example(BaseModel):
@@ -39,4 +40,7 @@ class ClassifierOutput(BaseModel):
     summary: str
 # ======================================
 
-print(ClassifierOutput.model_json_schema)
+# ======= MESSAGES ============
+class Messages(TypedDict):
+    role: str
+    content: str
