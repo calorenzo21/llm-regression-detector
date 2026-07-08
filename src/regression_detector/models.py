@@ -1,0 +1,42 @@
+from __future__ import annotations
+from pydantic import BaseModel
+from datetime import datetime
+from enum import StrEnum
+
+# ======= PROMPT ENTITY ===============
+class Example(BaseModel):
+    email: str
+    category: str
+    summary: str
+
+class PromptConfig(BaseModel):
+    version: int
+    timestamp: datetime
+    system_prompt: str
+    few_shots: list[Example]
+# ======================================
+
+# ======= CLASSIFIER OUTPUT ============
+class Category(StrEnum):
+    BILLING="billing"
+    TECHNICAL="technical"
+    ACCOUNT="account"
+    GENERAL="general"
+
+    @staticmethod
+    def label_es(category: str) -> str:
+        return LABEL_ES[category]
+
+LABEL_ES: dict[Category, str] = {
+    Category.BILLING: "facturación",
+    Category.TECHNICAL: "técnico",
+    Category.ACCOUNT: "cuenta",
+    Category.GENERAL: "general"
+}
+
+class ClassifierOutput(BaseModel):
+    category: Category
+    summary: str
+# ======================================
+
+print(ClassifierOutput.model_json_schema)

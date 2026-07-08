@@ -1,0 +1,15 @@
+# Entorno y secretos — NUNCA se commitean
+.venv/
+.env
+
+# Artefactos de Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Salidas generadas (se regeneran en cada run; no son fuente de verdad)
+reports/
+results/
+
+# Sistema
+.DS_Store

@@ -1,0 +1,15 @@
+receta:
+  nombre: Pasta al Pesto
+  raciones: 3
+  ingredientes:
+  - Aceite de Oliva
+  - Pistachos
+  - Albahaca
+  - Ajo
+  pasos: |
+   Pelar los ajos
+   Limpiar los Pistachos
+   Limpiar las hojas de Albahaca
+   Colocar todos los elementos en la trituradora
+   Triturar todo junto con el aceite de oliva
+
