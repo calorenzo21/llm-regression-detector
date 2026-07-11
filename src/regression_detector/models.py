@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from datetime import datetime
 from enum import StrEnum
 from typing import TypedDict
+from decimal import Decimal
 
 # ======= PROMPT ENTITY ===============
 class Example(BaseModel):
@@ -44,3 +45,28 @@ class ClassifierOutput(BaseModel):
 class Messages(TypedDict):
     role: str
     content: str
+# ======================================
+
+# ========== DATASET CASE ================
+class Difficulty(StrEnum):
+    EASY = 'easy'
+    MEDIUM = 'medium'
+    HARD = 'hard'
+
+class DatasetCase(BaseModel):
+    id: str
+    email: str
+    expected_category: Category
+    expected_summary: str
+    expected_difficulty: Difficulty
+    notes: str = ""
+# ======================================
+
+# ========== CASE RESULT ================
+class CaseResult(BaseModel):
+    id: str
+    expected_category: Category
+    predicted_category: Category
+    success: bool
+    difficulty: Difficulty        
+# ======================================

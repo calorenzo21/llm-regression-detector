@@ -1,8 +1,6 @@
 from .models import ClassifierOutput, PromptConfig, Messages
 from ollama import chat
 
-model = 'qwen2.5:7b'
-
 def get_messages(email: str, prompt: PromptConfig) -> list[Messages]:
     messages: list[Messages] = []
     
@@ -21,13 +19,13 @@ def get_messages(email: str, prompt: PromptConfig) -> list[Messages]:
     return messages
 
 
-def classifier(email: str, prompt: PromptConfig) -> ClassifierOutput:
+def classifier(email: str, prompt: PromptConfig, model: str = 'qwen2.5:7b') -> ClassifierOutput:
     messages = get_messages(email=email, prompt=prompt)
     response = chat(
         model=model,
         messages=messages,
-        format=ClassifierOutput.model_json_schema()
+        format=ClassifierOutput.model_json_schema(),
+        options={'temperature': 0}
     )
     result = ClassifierOutput.model_validate_json(response.message.content)
     return result
-    

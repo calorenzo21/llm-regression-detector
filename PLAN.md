@@ -8,9 +8,14 @@
 
 ## Estado
 
-- **Fase actual:** 2 — Golden dataset
-- **Sesión en curso:** 2.1 (esquema de un caso de test)
-- **Última sesión completada:** 1.3 (clasificador con Ollama + salida estructurada) — 2026-07-08 → **✅ Fase 1 COMPLETA**
+- **Fase actual:** 3 — Motor de evaluación
+- **Sesión en curso:** 3.2b (persistir los resultados por run → prerrequisito del diffing)
+- **Última sesión completada:** 3.2a (resultados por caso + métricas por dificultad/categoría) — 2026-07-09
+- 📊 **Baseline** (qwen2.5:7b · prompt v1 · temp=0): **87.5%** (35/40) — easy 100% · medium 92.86% · hard 71.43% | billing 100% · general 100% · technical 83.33% · account 75%
+- 🔬 **Determinismo verificado:** 3 runs idénticos con la misma config → **suelo de ruido = 0**. Cualquier delta futuro es señal real, no azar. (Antes de `temperature=0` daba 85% — ese fue, sin querer, el primer cambio detectado por el propio sistema.)
+- ⚠️ Ojo: el determinismo es propiedad del setup **local**. Las APIs cloud no lo garantizan ni a temp 0 → repetir el experimento si se migra.
+- 📐 Resolución de la métrica: con 40 casos, **1 caso = 2.5%**. Umbrales de la guía ⇒ warning >3% ≈ "más de 1 caso roto"; crítico >8% ≈ "más de 3 casos rotos".
+- ⏳ Pendiente menor: `general` quedó en 5 casos; ampliar cuando surja (el dataset crece con casos de fallo reales).
 - **Enfoque de arquitectura:** empezamos **plano** y refactorizamos a puertos/adaptadores (hexagonal) cuando aparezca el dolor del acoplamiento. Ver D3 y la sección "Hoja de ruta de refactor" abajo.
 
 ## Cómo trabajamos este plan
@@ -56,17 +61,22 @@
 
 *Objetivo: 50–100 casos escritos **a mano** (NO generados por LLM — el punto es que sean ground truth verificado por humanos).*
 
-- [ ] **2.1** Esquema de un caso: ID estable, input, salida esperada, `expected_difficulty`, campo `notes` explicando por qué el caso importa. Dataset como JSON versionado (para rastrear cuándo cambia el listón).
-  - Conceptos: ¿qué hace "golden" a un dataset? ¿Por qué a mano y no con un LLM?
-- [ ] **2.2** Primeros 25 casos (los claros de cada categoría) + 10 edge cases deliberados: emails ambiguos entre dos categorías, extremadamente cortos, con typos, en idiomas mezclados, sarcásticos.
-- [ ] **2.3** Completar hasta 50–100. Revisar cobertura por categoría y dificultad.
-  - Práctica sugerida: clasificar 10 casos yo mismo antes de ver qué dice el modelo — calibra mi intuición de qué es "difícil".
+- [x] **2.1** Modelo `DatasetCase` (`id`, `email`, `expected_category: Category`, `expected_summary`, `expected_difficulty: Difficulty`, `notes`) + enum `Difficulty`. Formato de almacenamiento decidido: **JSONL versionado** (ver D6). *(2026-07-08)*
+  - Conceptos vistos: golden = ground truth (input + salida esperada + metadata), NO contiene salida del modelo ni puntajes; el % de relevancia es un resultado de eval (Fase 3), no un campo del caso; JSONL da diffs limpios (1 caso = 1 línea).
+- [x] **2.2** Generación de candidatos vía **workflow de 14 agentes Opus en paralelo** (uno por celda categoría×dificultad + edge cases: ambiguos, cortos, con typos, idiomas mezclados, sarcásticos) → 40 candidatos con etiquetas propuestas → `data/golden_dataset.jsonl`. *(2026-07-09)*
+  - Pivote sobre D7: en vez de construir una herramienta reusable con qwen, generé de una vez con Opus (mejor diversidad) y el humano revisó solo el subconjunto ambiguo. Espíritu HITL intacto: LLM propone, humano dispone.
+- [x] **2.3** Revisión humana de los **9 casos ambiguos**: decididos por "intención principal" (misma regla del system prompt). Cambios: `billing-008→account`, `account-008→technical`; los otros 7 confirmados. Notas de los ambiguos convertidas en documentación de la verificación humana. *(2026-07-09)*
+  - Concepto vivido: en casos límite la etiqueta es una **decisión de política del producto**, no un hecho recuperable — por eso ni Opus puede decidirla por el dueño del dataset.
 
 ## Fase 3 — Motor de evaluación *(guía: días 4–7)*
 
-- [ ] **3.1** Test runner: toma un `PromptConfig` + golden dataset, corre cada caso, recolecta salidas crudas. Async batching para coste y velocidad.
-  - Conceptos: asyncio básico, por qué async para llamadas a APIs, rate limits.
-- [ ] **3.2** Scoring dimensión 1: match exacto de categoría (binario). Persistir todas las dimensiones por caso (SQLite + JSON).
+- [x] **3.1** Runner (`runner.py`): toma un `PromptConfig` + golden dataset, corre cada caso, compara categoría → `RunnerResponse` (aciertos, fallos, accuracy, lista de fallos) + método `output()`. Clasificador con `temperature=0` (determinista). Baseline: **85%** (34/40). *(2026-07-09)*
+  - Nota: runner **síncrono** por ahora — para 40 llamadas locales alcanza. Async (reintentos/rate limit) queda como optimización si el dataset crece (YAGNI).
+  - Bugs cazados en review: args posicionales en Pydantic (van con nombre); `success` sumaba en cada iteración → accuracy siempre 1.0 ("corre ≠ correcto"); `Decimal(float)` captura la imprecisión del float.
+- [x] **3.2a** `CaseResult` por **cada** caso (id, esperada, predicha, acierto, dificultad) + `print_metrics`: accuracy global, por dificultad y por categoría. *(2026-07-09)*
+  - Bugs cazados: al calcular accuracy por estrato hay que dividir por el **subconjunto**, no por el total; **shadowing** de variable de bucle (`for c in Category` pisada por `for c in cases`); formatear con `:.2f` / `:.2%` **al mostrar** (nunca redondear el valor guardado — se necesita precisión para el diff).
+  - Hallazgo: el gradiente por dificultad (100% → 92.86% → 71.43%) es **monótono** → los datos **validan las etiquetas de dificultad** del dataset.
+- [ ] **3.2b** Persistir cada run (SQLite): metadata del run (timestamp, **modelo**, **versión de prompt**) + resultados por caso. Sin esto no hay diffing (3.5) ni atribución de causa (¿fue el prompt o el modelo?).
 - [ ] **3.3** Scoring dimensión 2: relevancia del resumen con LLM-as-judge (escala 1–5).
   - Conceptos: diseño de rúbricas, sesgos del judge (posición, verbosidad), ¿judge del mismo modelo o distinto?
   - Práctica sugerida: escribir la rúbrica yo y probarla contra 5 casos donde ya sé la nota.
@@ -124,3 +134,5 @@ Empezamos plano a propósito, para *sentir* por qué existe cada patrón antes d
 | 2026-07-08 | D3: empezar plano y refactorizar a hexagonal cuando aparezca el dolor | El objetivo es *aprender a identificar* acoplamiento y puntos de refactor en cualquier codebase, no memorizar el patrón. Sentir el dolor antes de aplicar la solución fija la intuición. |
 | 2026-07-08 | D4: usar Ollama (modelos locales) en vez de OpenAI | Sin coste ni API key, privado, y demuestra saber correr modelos locales. Trade-off: OpenAI es más "reconocible" en un CV, pero el desacople de proveedor (puerto `LLMClient`, R1) hace que se pueda soportar ambos. Pendiente para Fase 5/CI: cómo proveer Ollama en Docker/GitHub Actions. |
 | 2026-07-08 | D5: migrar a `uv` como gestor de dependencias | Automatiza la resolución de versiones compatibles y genera `uv.lock` (builds reproducibles). Bajo coste (un binario), alto valor en los 3 proyectos. Reemplaza `requirements.txt` + venv manual. Cliente LLM: `ollama` directo (no LangChain en P1, se reserva para P3). |
+| 2026-07-08 | D6: golden dataset en JSONL versionado; SQLite se reserva para los resultados de eval (Fase 3) | El dataset es un artefacto escrito a mano y versionado que se revisa en PRs → necesita diffs limpios (JSONL: 1 caso = 1 línea, robusto a errores por registro, estándar en ML). Los resultados son datos generados que se consultan/comparan → eso sí es trabajo de base de datos. |
+| 2026-07-09 | D7: construir el dataset con un pipeline HITL (LLM redacta candidatos, humano etiqueta/cura) en vez de teclear 50-100 casos a mano | Teclear casos es data-entry sin valor pedagógico; el pipeline de curación es habilidad de IA-eng real (y el diferenciador de la guía #13). Regla innegociable: el LLM propone el *email*, pero las *etiquetas* (ground truth) las valida el humano — si no, la evaluación es circular (mediría si el modelo concuerda consigo mismo, no si acierta). |
