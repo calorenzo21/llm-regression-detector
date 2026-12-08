@@ -14,7 +14,8 @@ def get_messages(email: str, prompt: PromptConfig) -> list[Messages]:
         messages.append(
             Messages(
                 role="assistant",
-                content=ClassifierOutput(category=m.category, summary=m.summary).model_dump_json(),
+                # Validated here, not at prompt load: an invalid example category fails on first use
+                content=ClassifierOutput.model_validate({"category": m.category, "summary": m.summary}).model_dump_json(),
             )
         )
 

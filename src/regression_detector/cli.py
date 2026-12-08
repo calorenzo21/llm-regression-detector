@@ -61,7 +61,7 @@ def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlit
 
     exit_code = 0
     if previous is None:
-        print("ℹ️  No hay run anterior: este run queda como baseline.")  # noqa: RUF001 (intentional emoji)
+        print("ℹ️  No hay run anterior: este run queda como baseline.")  # noqa: RUF001 (output stays as is until the CLI rewrite)
     else:
         diff = diff_runs(previous, current)
         if diff is None:

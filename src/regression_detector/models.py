@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 # ======= PROMPT ENTITY ===============
 class Example(BaseModel):
     email: str
-    category: Category
+    category: str
     summary: str
 
 
