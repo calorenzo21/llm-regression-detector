@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs the checks in .pre-commit-config.yaml on the staged files.
+# `pre-commit install` refuses to work while core.hooksPath is set, and
+# `make setup` sets it to this directory, so this hook calls pre-commit itself.
+exec uv run --quiet pre-commit run --hook-stage pre-commit

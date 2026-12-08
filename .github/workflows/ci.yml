@@ -1,0 +1,36 @@
+# Lint and tests on every pull request, whatever paths it touches, so both
+# checks always report. The jobs call the Makefile targets, so CI runs the
+# same commands as a local `make lint typecheck test`.
+name: ci
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Every uv command, including the `uv run` inside the make targets, installs
+  # exactly what uv.lock pins. Python 3.12 comes from .python-version.
+  UV_FROZEN: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - name: Ruff check and format
+        run: make lint
+      - name: Mypy strict
+        run: make typecheck
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - name: Pytest
+        run: make test

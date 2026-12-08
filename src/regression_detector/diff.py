@@ -28,19 +28,12 @@ def diff_runs(previous: EvalRun, current: EvalRun) -> RunDiff | None:
 
     prev_score = avg_summary_score(previous.result_cases)
     curr_score = avg_summary_score(current.result_cases)
-    summary_score_delta = (
-        curr_score - prev_score
-        if prev_score is not None and curr_score is not None
-        else None
-    )
+    summary_score_delta = curr_score - prev_score if prev_score is not None and curr_score is not None else None
 
     return RunDiff(
         regressions_list=regressions_list,
         improvements_list=improvements_list,
         global_delta=accuracy(current.result_cases) - accuracy(previous.result_cases),
-        delta_per_category={
-            cat: accuracy(current.result_cases, cat) - accuracy(previous.result_cases, cat)
-            for cat in Category
-        },
+        delta_per_category={cat: accuracy(current.result_cases, cat) - accuracy(previous.result_cases, cat) for cat in Category},
         summary_score_delta=summary_score_delta,
     )

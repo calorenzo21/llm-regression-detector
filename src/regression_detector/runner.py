@@ -1,8 +1,9 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .classifier import classify
-from .config import default_model, judge_model as default_judge_model
+from .config import default_model
+from .config import judge_model as default_judge_model
 from .judge import judge_summary
 from .metrics import accuracy, avg_latency_ms, avg_summary_score, total_tokens
 from .models import CaseResult, Category, Dataset, Difficulty, EvalRun, PromptConfig
@@ -62,7 +63,7 @@ def runner(
 
     return EvalRun(
         id=run_id,
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
         model=model,
         prompt_version=prompt_config.version,
         prompt_hash=prompt_config.hash,

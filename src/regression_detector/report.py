@@ -1,12 +1,13 @@
 """Presentación de resultados: diff en consola y reporte HTML autocontenido."""
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
 from .metrics import accuracy, avg_summary_score
-from .models import Category, Dataset, Difficulty, EvalRun, RunDiff, RunStatus
+from .models import CaseDiff, Category, Dataset, Difficulty, EvalRun, RunDiff, RunStatus, RunSummary
 
-REPORTS_DIR = 'reports'
+REPORTS_DIR = "reports"
 
 _BANNER = {
     RunStatus.OK: ("✅ OK", "#1a7f37"),
@@ -21,8 +22,10 @@ def print_diff(diff: RunDiff, previous: EvalRun, current: EvalRun, status: RunSt
 
     print("=" * 62)
     print(f"  modelo:  {previous.model}  →  {current.model}")
-    print(f"  prompt:  v{previous.prompt_version} ({previous.prompt_hash[:12]})  →  "
-          f"v{current.prompt_version} ({current.prompt_hash[:12]})")
+    print(
+        f"  prompt:  v{previous.prompt_version} ({previous.prompt_hash[:12]})  →  "
+        f"v{current.prompt_version} ({current.prompt_hash[:12]})"
+    )
     print(f"  dataset: {current.dataset_version[:12]}  (idéntico)")
     print("=" * 62)
 
@@ -33,15 +36,16 @@ def print_diff(diff: RunDiff, previous: EvalRun, current: EvalRun, status: RunSt
 
     print(f"\n🔴 REGRESIONES ({len(diff.regressions_list)}):")
     for cd in diff.regressions_list:
-        print(f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✓  →  "
-              f"ahora: {cd.current.predicted_category} ✗   (esperado: {cd.current.expected_category})")
+        print(
+            f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✓  →  "
+            f"ahora: {cd.current.predicted_category} ✗   (esperado: {cd.current.expected_category})"
+        )
     if not diff.regressions_list:
         print("   (ninguna)")
 
     print(f"\n🟢 MEJORAS ({len(diff.improvements_list)}):")
     for cd in diff.improvements_list:
-        print(f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✗  →  "
-              f"ahora: {cd.current.predicted_category} ✓")
+        print(f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✗  →  ahora: {cd.current.predicted_category} ✓")
     if not diff.improvements_list:
         print("   (ninguna)")
 
@@ -53,8 +57,8 @@ def print_diff(diff: RunDiff, previous: EvalRun, current: EvalRun, status: RunSt
     print(f"\nESTADO: {texto}\n")
 
 
-def _case_rows(pairs, dataset: Dataset | None, current: EvalRun) -> str:
-    emails = {}
+def _case_rows(pairs: list[CaseDiff], dataset: Dataset | None, current: EvalRun) -> str:
+    emails: dict[str, str] = {}
     if dataset is not None and dataset.hash == current.dataset_version:
         emails = {c.id: c.email for c in dataset.cases}
     rows = []
@@ -78,22 +82,24 @@ def _scorecard_rows(previous: EvalRun, current: EvalRun) -> str:
     def row(label: str, prev: float, curr: float) -> str:
         delta = curr - prev
         color = "#cf222e" if delta < 0 else "#1a7f37" if delta > 0 else "#57606a"
-        return (f"<tr><td>{label}</td><td>{prev:.2%}</td><td>{curr:.2%}</td>"
-                f"<td style='color:{color};font-weight:600'>{delta * 100:+.2f} pts</td></tr>")
+        return (
+            f"<tr><td>{label}</td><td>{prev:.2%}</td><td>{curr:.2%}</td>"
+            f"<td style='color:{color};font-weight:600'>{delta * 100:+.2f} pts</td></tr>"
+        )
 
     rows.append(row("<b>Global</b>", accuracy(previous.result_cases), accuracy(current.result_cases)))
     for cat in Category:
-        rows.append(row(f"categoría · {cat}",
-                        accuracy(previous.result_cases, category=cat),
-                        accuracy(current.result_cases, category=cat)))
+        rows.append(
+            row(f"categoría · {cat}", accuracy(previous.result_cases, category=cat), accuracy(current.result_cases, category=cat))
+        )
     for d in Difficulty:
-        rows.append(row(f"dificultad · {d}",
-                        accuracy(previous.result_cases, difficulty=d),
-                        accuracy(current.result_cases, difficulty=d)))
+        rows.append(
+            row(f"dificultad · {d}", accuracy(previous.result_cases, difficulty=d), accuracy(current.result_cases, difficulty=d))
+        )
     return "\n".join(rows)
 
 
-def _trend_bars(summaries: list[dict]) -> str:
+def _trend_bars(summaries: list[RunSummary]) -> str:
     if not summaries:
         return "<p>(sin historial suficiente)</p>"
     bars = []
@@ -114,33 +120,38 @@ def generate_html_report(
     current: EvalRun,
     diff: RunDiff,
     status: RunStatus,
-    trend: list[dict],
+    trend: list[RunSummary],
     drift: tuple[bool, float | None] = (False, None),
     dataset: Dataset | None = None,
     out_dir: str = REPORTS_DIR,
 ) -> Path:
     banner_text, banner_color = _BANNER[status]
-    generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     drift_detected, moving_avg = drift
     drift_html = (
         f"<p class='drift-bad'>⚠️ Slow drift: la media móvil ({moving_avg:.2%}) cayó bajo el umbral.</p>"
         if drift_detected
-        else (f"<p>Media móvil: {moving_avg:.2%} — sin deriva.</p>" if moving_avg is not None
-              else "<p>(aún no hay ventana completa para evaluar drift)</p>")
+        else (
+            f"<p>Media móvil: {moving_avg:.2%} — sin deriva.</p>"
+            if moving_avg is not None
+            else "<p>(aún no hay ventana completa para evaluar drift)</p>"
+        )
     )
     judge_html = ""
     prev_score = avg_summary_score(previous.result_cases)
     curr_score = avg_summary_score(current.result_cases)
     if prev_score is not None and curr_score is not None:
-        judge_html = (f"<p><b>Calidad del resumen (judge 1-5):</b> "
-                      f"{prev_score:.2f} → {curr_score:.2f} "
-                      f"(Δ {curr_score - prev_score:+.2f})</p>")
+        judge_html = (
+            f"<p><b>Calidad del resumen (judge 1-5):</b> "
+            f"{prev_score:.2f} → {curr_score:.2f} "
+            f"(Δ {curr_score - prev_score:+.2f})</p>"
+        )
 
     html = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Eval diff — {current.timestamp.strftime('%Y-%m-%d %H:%M')}</title>
+<title>Eval diff — {current.timestamp.strftime("%Y-%m-%d %H:%M")}</title>
 <style>
   body {{ font-family: -apple-system, 'Segoe UI', sans-serif; margin: 2rem auto; max-width: 1080px;
          color: #1f2328; padding: 0 1rem; }}
@@ -170,7 +181,7 @@ def generate_html_report(
   <tr><td>Prompt</td><td>v{previous.prompt_version} (<code>{previous.prompt_hash[:12]}</code>) →
       v{current.prompt_version} (<code>{current.prompt_hash[:12]}</code>)</td></tr>
   <tr><td>Dataset</td><td><code>{current.dataset_version[:12]}</code> (idéntico en ambos runs)</td></tr>
-  <tr><td>Runs</td><td>{previous.timestamp.strftime('%Y-%m-%d %H:%M')} → {current.timestamp.strftime('%Y-%m-%d %H:%M')} UTC</td></tr>
+  <tr><td>Runs</td><td>{previous.timestamp:%Y-%m-%d %H:%M} → {current.timestamp:%Y-%m-%d %H:%M} UTC</td></tr>
 </table>
 {judge_html}
 

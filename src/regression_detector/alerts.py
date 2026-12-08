@@ -1,4 +1,5 @@
 """Notificaciones del resultado de un eval: Slack si hay webhook, consola si no."""
+
 import json
 import urllib.request
 
@@ -40,15 +41,17 @@ def build_alert_lines(
 
 
 def send_slack_alert(webhook_url: str, lines: list[str]) -> bool:
+    # S310: the webhook URL comes from the operator's own configuration, never from user input.
     payload = json.dumps({"text": "\n".join(lines)}).encode()
-    request = urllib.request.Request(
+    request = urllib.request.Request(  # noqa: S310
         webhook_url,
         data=payload,
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status == 200
+        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
+            status: int = response.status
+            return status == 200
     except OSError:
         return False
 

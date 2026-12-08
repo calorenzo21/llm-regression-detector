@@ -1,9 +1,12 @@
 from __future__ import annotations
-from pydantic import BaseModel, Field
+
 from datetime import datetime
 from enum import StrEnum
 from typing import TypedDict
 from uuid import UUID
+
+from pydantic import BaseModel, Field
+
 
 # ======= PROMPT ENTITY ===============
 class Example(BaseModel):
@@ -11,13 +14,17 @@ class Example(BaseModel):
     category: str
     summary: str
 
+
 class PromptConfig(BaseModel):
     version: int
     timestamp: datetime
     system_prompt: str
     few_shots: list[Example]
     hash: str
+
+
 # ======================================
+
 
 # ======= CLASSIFIER OUTPUT ============
 class Category(StrEnum):
@@ -27,8 +34,9 @@ class Category(StrEnum):
     GENERAL = "general"
 
     @staticmethod
-    def label_es(category: str) -> str:
+    def label_es(category: Category) -> str:
         return LABEL_ES[category]
+
 
 LABEL_ES: dict[Category, str] = {
     Category.BILLING: "facturación",
@@ -37,29 +45,40 @@ LABEL_ES: dict[Category, str] = {
     Category.GENERAL: "general",
 }
 
+
 class ClassifierOutput(BaseModel):
     category: Category
     summary: str
+
+
 # ======================================
+
 
 # ======= MESSAGES ============
 class Messages(TypedDict):
     role: str
     content: str
+
+
 # ======================================
+
 
 # ======= LLM CALL STATS ============
 class CallStats(BaseModel):
     latency_ms: float
     input_tokens: int | None = None
     output_tokens: int | None = None
+
+
 # ======================================
+
 
 # ========== DATASET CASE ================
 class Difficulty(StrEnum):
-    EASY = 'easy'
-    MEDIUM = 'medium'
-    HARD = 'hard'
+    EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
+
 
 class DatasetCase(BaseModel):
     id: str
@@ -69,16 +88,23 @@ class DatasetCase(BaseModel):
     expected_difficulty: Difficulty
     notes: str = ""
 
+
 class Dataset(BaseModel):
     hash: str
     cases: list[DatasetCase]
+
+
 # ======================================
+
 
 # ========== LLM-AS-JUDGE ================
 class JudgeVerdict(BaseModel):
     score: int = Field(ge=1, le=5)
     reasoning: str
+
+
 # ======================================
+
 
 # ========== CASE RESULT ================
 class CaseResult(BaseModel):
@@ -95,6 +121,7 @@ class CaseResult(BaseModel):
     output_tokens: int | None = None
     summary_score: int | None = None
 
+
 class EvalRun(BaseModel):
     id: UUID
     timestamp: datetime
@@ -104,12 +131,16 @@ class EvalRun(BaseModel):
     dataset_version: str
     judge_model: str | None = None
     result_cases: list[CaseResult]
+
+
 # ======================================
+
 
 # ========== DIFF RESULT ================
 class CaseDiff(BaseModel):
     prev: CaseResult
     current: CaseResult
+
 
 class RunDiff(BaseModel):
     regressions_list: list[CaseDiff]
@@ -118,8 +149,28 @@ class RunDiff(BaseModel):
     delta_per_category: dict[Category, float]
     summary_score_delta: float | None = None
 
+
 class RunStatus(StrEnum):
     OK = "ok"
     WARNING = "warning"
     CRITICAL = "critical"
+
+
+# ======================================
+
+
+# ========== RUN SUMMARY ================
+class RunSummary(TypedDict):
+    """One row of persistence.get_run_summaries: a run without its cases."""
+
+    id: str
+    timestamp: str
+    model: str
+    prompt_version: int
+    prompt_hash: str
+    accuracy: float
+    avg_summary_score: float | None
+    avg_latency_ms: float | None
+
+
 # ======================================

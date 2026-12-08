@@ -1,9 +1,8 @@
 import uuid
 
+from conftest import make_case
 from regression_detector.metrics import accuracy, avg_summary_score, detect_drift
 from regression_detector.models import Category, Difficulty
-
-from conftest import make_case
 
 RID = uuid.uuid4()
 
@@ -46,10 +45,12 @@ def test_drift_sin_ventana_completa():
 def test_drift_detectado():
     accs = [0.90, 0.88, 0.86, 0.84, 0.83, 0.82, 0.81]
     detected, avg = detect_drift(accs, window=7, threshold=0.85)
-    assert detected and avg < 0.85
+    assert detected
+    assert avg < 0.85
 
 
 def test_drift_usa_solo_la_ventana():
     accs = [0.10, 0.90, 0.90, 0.90, 0.90, 0.90, 0.90, 0.90]  # el 0.10 queda fuera
     detected, avg = detect_drift(accs, window=7, threshold=0.85)
-    assert not detected and avg == 0.90
+    assert not detected
+    assert avg == 0.90

@@ -14,8 +14,10 @@ few_shots:
     summary: "saludo"
 """
 
-CASE = ('{"id": "b-001", "email": "me cobraron doble", "expected_category": "billing", '
-        '"expected_summary": "cobro doble", "expected_difficulty": "easy", "notes": "n"}')
+CASE = (
+    '{"id": "b-001", "email": "me cobraron doble", "expected_category": "billing", '
+    '"expected_summary": "cobro doble", "expected_difficulty": "easy", "notes": "n"}'
+)
 
 
 def test_load_prompt_incluye_hash(tmp_path):
