@@ -3,6 +3,7 @@
 Único punto del sistema que lee el entorno: el resto de módulos recibe
 valores por parámetro, para seguir siendo testeable sin tocar os.environ.
 """
+
 import os
 from dataclasses import dataclass
 
@@ -37,9 +38,7 @@ class Thresholds:
         return cls(
             warning=float(os.environ.get("WARNING_THRESHOLD", cls.warning)),
             critical=float(os.environ.get("CRITICAL_THRESHOLD", cls.critical)),
-            category_critical=float(
-                os.environ.get("CATEGORY_CRITICAL_THRESHOLD", cls.category_critical)
-            ),
+            category_critical=float(os.environ.get("CATEGORY_CRITICAL_THRESHOLD", cls.category_critical)),
         )
 
 

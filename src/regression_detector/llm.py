@@ -5,6 +5,7 @@ comparten la misma mecánica (schema como `format`, temperatura 0,
 parseo validado y métricas de la llamada). Cambiar de proveedor = tocar
 solo este módulo.
 """
+
 from time import perf_counter
 from typing import TypeVar
 

@@ -3,6 +3,7 @@
 Única definición de accuracy del proyecto: runner, diff y reportes
 importan de aquí (una fórmula, un solo sitio que mantener).
 """
+
 from .models import CaseResult, Category, Difficulty
 
 
@@ -12,9 +13,9 @@ def accuracy(
     difficulty: Difficulty | None = None,
 ) -> float:
     relevant = [
-        c for c in cases
-        if (category is None or c.expected_category == category)
-        and (difficulty is None or c.difficulty == difficulty)
+        c
+        for c in cases
+        if (category is None or c.expected_category == category) and (difficulty is None or c.difficulty == difficulty)
     ]
     if not relevant:
         return 0.0

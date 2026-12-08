@@ -19,7 +19,7 @@ def test_regresion_y_mejora_detectadas(factory):
 
 def test_delta_global_neto(factory):
     previous = factory({"c1": (B, B), "c2": (T, A), "c3": (A, A), "c4": (G, G)})  # 3/4
-    current = factory({"c1": (B, B), "c2": (T, T), "c3": (A, A), "c4": (G, G)})   # 4/4
+    current = factory({"c1": (B, B), "c2": (T, T), "c3": (A, A), "c4": (G, G)})  # 4/4
     diff = diff_runs(previous, current)
     assert abs(diff.global_delta - 0.25) < 1e-9
 

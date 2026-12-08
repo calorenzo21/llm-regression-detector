@@ -3,7 +3,7 @@ from pathlib import Path
 
 from .models import EvalRun
 
-DB_PATH = 'results/eval.db'
+DB_PATH = "results/eval.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS case_results (
 
 
 def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
-    if db_path != ':memory:':
+    if db_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -98,19 +98,17 @@ def save_run(run: EvalRun, conn: sqlite3.Connection) -> None:
 
 
 def _hydrate_run(conn: sqlite3.Connection, row: sqlite3.Row) -> EvalRun:
-    case_rows = conn.execute(
-        "SELECT * FROM case_results WHERE run_id = ?", (row["id"],)
-    ).fetchall()
-    return EvalRun.model_validate({
-        **dict(row),
-        "result_cases": [dict(r) for r in case_rows],
-    })
+    case_rows = conn.execute("SELECT * FROM case_results WHERE run_id = ?", (row["id"],)).fetchall()
+    return EvalRun.model_validate(
+        {
+            **dict(row),
+            "result_cases": [dict(r) for r in case_rows],
+        }
+    )
 
 
 def get_last_run(conn: sqlite3.Connection) -> EvalRun | None:
-    row = conn.execute(
-        "SELECT * FROM runs ORDER BY timestamp DESC LIMIT 1"
-    ).fetchone()
+    row = conn.execute("SELECT * FROM runs ORDER BY timestamp DESC LIMIT 1").fetchone()
     if row is None:
         return None
     return _hydrate_run(conn, row)

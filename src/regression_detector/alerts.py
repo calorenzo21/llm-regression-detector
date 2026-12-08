@@ -1,4 +1,5 @@
 """Notificaciones del resultado de un eval: Slack si hay webhook, consola si no."""
+
 import json
 import urllib.request
 

@@ -9,6 +9,7 @@ Comandos:
 
 Códigos de salida de run/compare-baseline: 0 = ok/warning, 2 = crítico (bloquea el merge).
 """
+
 import argparse
 import json
 import sys
@@ -26,7 +27,7 @@ from .models import EvalRun, RunStatus
 from .report import generate_html_report, print_diff
 from .runner import print_metrics, runner
 
-DEFAULT_DATASET = 'data/golden_dataset.jsonl'
+DEFAULT_DATASET = "data/golden_dataset.jsonl"
 EXIT_CRITICAL = 2
 
 
@@ -37,18 +38,22 @@ def _check_prompt_consistency(conn, current: EvalRun) -> None:
         (current.prompt_version, current.prompt_hash),
     ).fetchone()
     if fila:
-        print(f"⚠️  INCONSISTENCIA: el prompt v{current.prompt_version} tiene otro contenido "
-              f"que en runs anteriores ({fila[0][:12]} ≠ {current.prompt_hash[:12]}). "
-              "¿Editaste el prompt sin subir la versión?")
+        print(
+            f"⚠️  INCONSISTENCIA: el prompt v{current.prompt_version} tiene otro contenido "
+            f"que en runs anteriores ({fila[0][:12]} ≠ {current.prompt_hash[:12]}). "
+            "¿Editaste el prompt sin subir la versión?"
+        )
 
 
 def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
     dataset = load_dataset(args.dataset)
     prompt = load_prompt(args.prompt)
 
-    print(f"Evaluando {len(dataset.cases)} casos · prompt v{prompt.version} "
-          f"({prompt.hash[:12]}) · modelo {args.model or 'default'} "
-          f"· judge {'ON' if args.judge else 'OFF'}\n")
+    print(
+        f"Evaluando {len(dataset.cases)} casos · prompt v{prompt.version} "
+        f"({prompt.hash[:12]}) · modelo {args.model or 'default'} "
+        f"· judge {'ON' if args.judge else 'OFF'}\n"
+    )
 
     current = runner(prompt, dataset, model=args.model, judge=args.judge, verbose=args.verbose)
     print()
@@ -60,9 +65,11 @@ def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
     else:
         diff = diff_runs(previous, current)
         if diff is None:
-            print("⚠️  El dataset cambió desde el run anterior "
-                  f"({previous.dataset_version[:12]} → {current.dataset_version[:12]}): "
-                  "no se puede diffear. Este run será el nuevo baseline del dataset actual.")
+            print(
+                "⚠️  El dataset cambió desde el run anterior "
+                f"({previous.dataset_version[:12]} → {current.dataset_version[:12]}): "
+                "no se puede diffear. Este run será el nuevo baseline del dataset actual."
+            )
         else:
             status = classify_status(diff, Thresholds.from_env())
             print_diff(diff, previous, current, status)
@@ -74,8 +81,7 @@ def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
                 accuracies = [s["accuracy"] for s in trend] + [accuracy(current.result_cases)]
                 drift = detect_drift(accuracies, cfg.window, cfg.threshold)
                 if drift[0]:
-                    print(f"🐢 SLOW DRIFT: media móvil de {cfg.window} runs = {drift[1]:.2%} "
-                          f"(umbral {cfg.threshold:.0%})")
+                    print(f"🐢 SLOW DRIFT: media móvil de {cfg.window} runs = {drift[1]:.2%} (umbral {cfg.threshold:.0%})")
 
             if not args.no_report:
                 path = generate_html_report(previous, current, diff, status, trend, drift, dataset)
@@ -84,8 +90,7 @@ def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
                 path = None
 
             if status is not RunStatus.OK or args.alert:
-                notify(status, diff, previous, current, slack_webhook_url(),
-                       str(path) if path else None)
+                notify(status, diff, previous, current, slack_webhook_url(), str(path) if path else None)
 
             if status is RunStatus.CRITICAL:
                 exit_code = EXIT_CRITICAL
@@ -119,8 +124,7 @@ def cmd_export_baseline(args) -> int:
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(run.model_dump_json(indent=2))
-    print(f"Baseline exportado: {out} (run {str(run.id)[:8]}, "
-          f"accuracy {accuracy(run.result_cases):.2%})")
+    print(f"Baseline exportado: {out} (run {str(run.id)[:8]}, accuracy {accuracy(run.result_cases):.2%})")
     return 0
 
 
@@ -132,10 +136,9 @@ def cmd_history(args) -> int:
         return 0
     print(f"{'fecha':<17} {'modelo':<14} {'prompt':<8} {'accuracy':<9} {'judge':<6} {'lat. media'}")
     for s in summaries:
-        judge = f"{s['avg_summary_score']:.2f}" if s['avg_summary_score'] else "—"
-        lat = f"{s['avg_latency_ms']:,.0f} ms" if s['avg_latency_ms'] else "—"
-        print(f"{s['timestamp'][:16]:<17} {s['model']:<14} v{s['prompt_version']:<7} "
-              f"{s['accuracy']:<9.2%} {judge:<6} {lat}")
+        judge = f"{s['avg_summary_score']:.2f}" if s["avg_summary_score"] else "—"
+        lat = f"{s['avg_latency_ms']:,.0f} ms" if s["avg_latency_ms"] else "—"
+        print(f"{s['timestamp'][:16]:<17} {s['model']:<14} v{s['prompt_version']:<7} {s['accuracy']:<9.2%} {judge:<6} {lat}")
     return 0
 
 
@@ -143,9 +146,7 @@ def cmd_drift(args) -> int:
     conn = persistence.connect(args.db)
     cfg = DriftConfig.from_env()
     summaries = persistence.get_run_summaries(conn, limit=cfg.window)
-    detected, moving_avg = detect_drift(
-        [s["accuracy"] for s in summaries], cfg.window, cfg.threshold
-    )
+    detected, moving_avg = detect_drift([s["accuracy"] for s in summaries], cfg.window, cfg.threshold)
     if moving_avg is None:
         print(f"Hacen falta {cfg.window} runs para evaluar drift ({len(summaries)} disponibles).")
     elif detected:
