@@ -23,8 +23,9 @@ data/*.jsonl ────┘   (40 casos, temp=0)              ├─> diff ─�
 Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con un modelo descargado (`ollama pull qwen2.5:7b`).
 
 ```bash
-uv sync                                                        # entorno completo desde el lock
-uv run pytest tests/ -q                                        # 26 tests de lógica pura (sin LLM)
+make setup                                                     # dependencias en Python 3.12 + git hooks
+make help                                                      # lint, format, typecheck, test
+make test                                                      # 26 tests de lógica pura (sin LLM)
 uv run regression-detector run --prompt prompts/classifier_v1.yaml --judge
 uv run regression-detector history                             # runs guardados
 ```
