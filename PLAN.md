@@ -8,9 +8,12 @@
 
 ## Estado
 
-- **Fase actual:** 3 — Motor de evaluación
-- **Sesión en curso:** 3.2b (persistir los resultados por run → prerrequisito del diffing)
-- **Última sesión completada:** 3.2a (resultados por caso + métricas por dificultad/categoría) — 2026-07-09
+- **✅ PROYECTO COMPLETO (código y docs)** — 2026-07-28. Fases 1-5 terminadas; de la Fase 6 queda solo lo personal: grabar el Loom y publicar el repo (guion en `GUIA-DE-REPASO.md`).
+- **Cierre:** a petición del usuario (ver D8), el asistente completó judge, latencia/tokens, umbrales+status, reporte HTML, Slack, drift, CLI, 26 tests, GitHub Action, Docker, README y `GUIA-DE-REPASO.md`. Pipeline re-validado end-to-end: baseline reproducido EXACTO (87.5%) y demo v2 → **CRITICAL con delta global positivo** (regla de colapso de categoría) y exit code 2.
+- **Cómo repasar:** leer `GUIA-DE-REPASO.md` (orden de lectura + preguntas de autoevaluación + historias de entrevista).
+- 🏆 **Demo A (prompt degradado, quitando las definiciones de categorías):** accuracy **87.5% → 90.0% (Δ +2.50 pts)** pero con **2 regresiones** (`general-002`, `general-004`) y 3 mejoras. **Por categoría: `general` −40 pts, `account` +25 pts.** → El churn demostrado con datos propios: *el delta global positivo escondía la destrucción de una categoría entera*.
+- 🔬 Causa identificada: la línea borrada decía *"general: cualquier cosa que no encaje"* — enseñaba que `general` es el cajón de sastre. Sin ella, el modelo fuerza los generales a otras categorías.
+- 💡 Sub-hallazgo: las 3 mejoras son casos ambiguos etiquetados a mano (`account-006/012/013`) → **las definiciones estaban sesgando al modelo lejos de la política humana** en los casos límite.
 - 📊 **Baseline** (qwen2.5:7b · prompt v1 · temp=0): **87.5%** (35/40) — easy 100% · medium 92.86% · hard 71.43% | billing 100% · general 100% · technical 83.33% · account 75%
 - 🔬 **Determinismo verificado:** 3 runs idénticos con la misma config → **suelo de ruido = 0**. Cualquier delta futuro es señal real, no azar. (Antes de `temperature=0` daba 85% — ese fue, sin querer, el primer cambio detectado por el propio sistema.)
 - ⚠️ Ojo: el determinismo es propiedad del setup **local**. Las APIs cloud no lo garantizan ni a temp 0 → repetir el experimento si se migra.
@@ -76,33 +79,32 @@
 - [x] **3.2a** `CaseResult` por **cada** caso (id, esperada, predicha, acierto, dificultad) + `print_metrics`: accuracy global, por dificultad y por categoría. *(2026-07-09)*
   - Bugs cazados: al calcular accuracy por estrato hay que dividir por el **subconjunto**, no por el total; **shadowing** de variable de bucle (`for c in Category` pisada por `for c in cases`); formatear con `:.2f` / `:.2%` **al mostrar** (nunca redondear el valor guardado — se necesita precisión para el diff).
   - Hallazgo: el gradiente por dificultad (100% → 92.86% → 71.43%) es **monótono** → los datos **validan las etiquetas de dificultad** del dataset.
-- [ ] **3.2b** Persistir cada run (SQLite): metadata del run (timestamp, **modelo**, **versión de prompt**) + resultados por caso. Sin esto no hay diffing (3.5) ni atribución de causa (¿fue el prompt o el modelo?).
-- [ ] **3.3** Scoring dimensión 2: relevancia del resumen con LLM-as-judge (escala 1–5).
-  - Conceptos: diseño de rúbricas, sesgos del judge (posición, verbosidad), ¿judge del mismo modelo o distinto?
-  - Práctica sugerida: escribir la rúbrica yo y probarla contra 5 casos donde ya sé la nota.
-- [ ] **3.4** Dimensiones 3–4: latencia por request y uso de tokens.
-- [ ] **3.5** Lógica de comparación (el valor central del sistema): diff contra el run anterior — delta de pass rate global, delta de accuracy por categoría, lista de casos que pasaron de pass→fail (regresiones) y de fail→pass (mejoras).
-- [ ] **3.6** Significancia: ¿2 casos de 80 que cambian es señal o ruido? Umbrales configurables: warning si el delta supera 3%, crítico si supera 8%.
-  - Conceptos: varianza entre runs del mismo prompt; por qué umbrales relativos.
+- [x] **3.2b** `persistence.py`: `connect()` (crea carpeta, PRAGMA foreign_keys, row_factory, schema), `save_run()` (atómico con `with conn:` + `executemany` para los casos), `get_last_run()` (reconstruye el `EvalRun` con `model_validate`). Round-trip **lossless** verificado. Modelo `EvalRun` guarda modelo + prompt_version + **dataset_version (hash sha256)**. *(2026-07-15)*
+  - Conceptos: SQLite = 1 archivo, zero-infra, se crea al conectar; solo 5 tipos de storage (UUID/datetime/enum → TEXT); FK desactivadas por defecto (`PRAGMA foreign_keys=ON`); `with conn:` = transacción (atomicidad → sin runs a medias); ISO 8601 UTC ordena cronológicamente como texto.
+- [x] **3.3** `judge.py`: LLM-as-judge del resumen con rúbrica 1-5 (referencia humana como guía, no como redacción única). Judge configurable vía `JUDGE_MODEL` (mitiga self-preference); si el veredicto no valida → score `None` (no tumba el run). Baseline: **4.20/5**. *(2026-07-28)*
+- [x] **3.4** Latencia (`total_duration` de Ollama, fallback a reloj de pared) + tokens entrada/salida por caso, en `CaseResult` vía `llm.py`. Baseline: ~896 ms/caso, ~30k tokens de entrada. *(2026-07-28)*
+- [x] **3.5** `diff.py`: `accuracy(cases, category=None)` (filtro opcional con centinela `None` + cortocircuito del `or`) + `diff_runs(previous, current)` → `RunDiff` (regresiones, mejoras, delta global, delta por categoría). Guard: si los `dataset_version` difieren → `None` (evita comparar peras con manzanas **y** elimina el `KeyError`). `demo.py` con `print_diff`. *(2026-07-18)*
+  - Conceptos: puntos porcentuales ≠ porcentaje relativo (imprimir "pts"); `:+.2f` fuerza el signo; `CaseDiff` guarda el **par** (prev, current) porque `expected` es ground truth, NO "la versión vieja".
+- [x] **3.5b** Versionado del prompt por **hash de contenido** (`file_hash` en `loader.py`, genérico) + `prompt_hash` en `EvalRun`/BD + `_check_prompt_consistency` en la CLI (avisa si el hash cambió sin subir la versión — el error del demo A, ahora imposible en silencio). Run contaminado borrado (CASCADE verificado en vivo). *(2026-07-28)*
+- [x] **3.6** Umbrales configurables por env en `config.py` (`classify_status`): warning >3%, crítico >8%, **+ dos reglas anti-engaño**: cualquier regresión ⇒ al menos WARNING (churn), y caída de UNA categoría >25 pts ⇒ CRITICAL aunque el global suba (ver D9). Con ruido = 0 verificado, los umbrales son política pura. *(2026-07-28)*
 
 ## Fase 4 — Alertas y reportes *(guía: días 7–9)*
 
-- [ ] **4.1** Reporte HTML de diff: metadata del run (versión de prompt, modelo, timestamp), scorecard vs. baseline, tabla de casos regresados con salida vieja vs. nueva **lado a lado**, y gráfico de tendencia de los últimos N runs.
-- [ ] **4.2** Slack (incoming webhook): mensaje estructurado con estado pass/warn/fail, números titulares ("3 regresiones, accuracy 94%→89%") y link al reporte HTML.
-- [ ] **4.3** Detección de "slow drift": media móvil de 7 runs; si cae bajo umbral aunque ningún run individual disparara alerta, warning de deriva lenta.
-  - Conceptos: regresión brusca vs. deriva gradual — por qué el diff run-a-run no detecta la segunda. *(Decisión de diseño de la que estar orgulloso en la entrevista.)*
+- [x] **4.1** `report.py`: reporte HTML autocontenido (banner de estado, "qué cambió" con hashes, scorecard global/categoría/dificultad, regresiones y mejoras **lado a lado** con email y ambos resúmenes, tendencia de últimos N runs con barras). *(2026-07-28)*
+- [x] **4.2** `alerts.py`: Slack incoming webhook vía `urllib` (stdlib, sin dependencia nueva); si no hay `SLACK_WEBHOOK_URL`, la alerta va a consola. Mensaje: estado, titulares, casos rotos, qué cambió, link al reporte. *(2026-07-28)*
+- [x] **4.3** Slow drift en `metrics.detect_drift`: media móvil de `DRIFT_WINDOW` runs bajo `DRIFT_THRESHOLD` ⇒ warning aunque ningún run individual alertara. Comando `drift` en la CLI + sección en el reporte. *(2026-07-28)*
 
 ## Fase 5 — CI/CD *(guía: días 9–11)*
 
-- [ ] **5.1** GitHub Action: trigger en cada PR que modifique `/prompts`; corre la eval, genera el reporte, comenta el PR con pass/fail, **bloquea el merge** si hay regresión crítica.
-  - Conceptos: anatomía de un workflow, secrets, status checks requeridos.
-- [ ] **5.2** Dockerfile que empaqueta runner + dataset + reporting; configuración por variables de entorno (API key, Slack webhook, umbrales).
-- [ ] **5.3** README estilo documentación interna (onboarding de un compañero nuevo, NO tutorial): qué hace, setup, cómo añadir casos al dataset, cómo ajustar umbrales, decisiones de arquitectura con su porqué.
+- [x] **5.1** `.github/workflows/eval.yml`: en PRs que tocan `prompts/`/`data/`/`src/` → tests + `compare-baseline` contra `baselines/baseline.json` (commiteado — resuelve que `results/` no viaja a CI), reporte como artifact, comentario en el PR, y **job rojo si CRITICAL** (exit code 2). Ollama instalado en el runner con cache del modelo. *(2026-07-28)*
+- [x] **5.2** `Dockerfile` (capa de deps primero → cacheo de capas; uv con `--frozen`) + `.dockerignore`. El modelo NO va en la imagen: `OLLAMA_HOST` apunta a un Ollama externo. Config 100% por env (`.env.example` actualizado). *(2026-07-28)*
+- [x] **5.3** `README.md` estilo documentación interna: qué hace, quickstart, cómo añadir casos, cómo ajustar umbrales, decisiones de arquitectura con su porqué. *(2026-07-28)*
+- [x] **5.4** (Extra) `cli.py` con `run`/`history`/`drift`/`export-baseline`/`compare-baseline` + entry point `regression-detector`; **26 tests** de lógica pura (0.03s, sin LLM, BD `:memory:`), incluido el demo A convertido en test permanente. *(2026-07-28)*
 
 ## Fase 6 — Pulido para portfolio *(guía: días 11–12)*
 
-- [ ] **6.1** Loom de 3 min end-to-end: cambio un prompt → PR → eval → alerta Slack → reporte de diff.
-- [ ] **6.2** Post corto (o sección del README): el problema (equipos despliegan a ciegas), el enfoque (CI/CD para comportamiento de modelos), y una decisión de diseño concreta (ej. por qué el slow drift se trackea aparte de las regresiones por run).
+- [ ] **6.1** Loom de 3 min end-to-end — **PENDIENTE (lo grabas tú)**: guion sugerido al final de `GUIA-DE-REPASO.md`.
+- [x] **6.2** La narrativa problema→enfoque→decisiones quedó en el README (intro + "Decisiones de arquitectura") y las historias de entrevista en `GUIA-DE-REPASO.md`. Post externo opcional. *(2026-07-28)*
 - [ ] **6.3** (Opcional, extensión guía #13) Minar logs reales de Bordados para expandir el golden dataset: clustering (HDBSCAN), auto-etiquetado con revisión humana, deduplicación. Diferenciador: datos de producción reales.
 
 ---
@@ -136,3 +138,6 @@ Empezamos plano a propósito, para *sentir* por qué existe cada patrón antes d
 | 2026-07-08 | D5: migrar a `uv` como gestor de dependencias | Automatiza la resolución de versiones compatibles y genera `uv.lock` (builds reproducibles). Bajo coste (un binario), alto valor en los 3 proyectos. Reemplaza `requirements.txt` + venv manual. Cliente LLM: `ollama` directo (no LangChain en P1, se reserva para P3). |
 | 2026-07-08 | D6: golden dataset en JSONL versionado; SQLite se reserva para los resultados de eval (Fase 3) | El dataset es un artefacto escrito a mano y versionado que se revisa en PRs → necesita diffs limpios (JSONL: 1 caso = 1 línea, robusto a errores por registro, estándar en ML). Los resultados son datos generados que se consultan/comparan → eso sí es trabajo de base de datos. |
 | 2026-07-09 | D7: construir el dataset con un pipeline HITL (LLM redacta candidatos, humano etiqueta/cura) en vez de teclear 50-100 casos a mano | Teclear casos es data-entry sin valor pedagógico; el pipeline de curación es habilidad de IA-eng real (y el diferenciador de la guía #13). Regla innegociable: el LLM propone el *email*, pero las *etiquetas* (ground truth) las valida el humano — si no, la evaluación es circular (mediría si el modelo concuerda consigo mismo, no si acierta). |
+| 2026-07-28 | D8: el asistente completa las fases restantes (3.3→5.x) y el usuario pasa a modo "repaso y auditoría" con `GUIA-DE-REPASO.md` | Decisión explícita del usuario al final del build. El ~70% construido a mano ya cubrió los conceptos núcleo; el cierre siguió los patrones que él estableció. El aprendizaje pendiente se estructura como lectura guiada con preguntas de autoevaluación (el modo en que se audita código ajeno en un equipo real). |
+| 2026-07-28 | D9: dos reglas anti-engaño en la política de severidad — churn (cualquier regresión ⇒ ≥WARNING) y colapso de categoría (una categoría cae >25 pts ⇒ CRITICAL aunque el global suba) | Codifican el hallazgo del demo A (+2.5 global escondía general −40). Son defaults opinados y configurables por env — y material de entrevista: "mi gate no se deja engañar por el promedio". |
+| 2026-07-28 | D10: baseline para CI como JSON commiteado (`baselines/baseline.json`, `export-baseline`) | `results/` está gitignorado, así que CI no tiene BD contra la que diffear. Exportar el run de referencia como artefacto versionado resuelve el problema y hace explícito y revisable el "contra qué comparamos". |

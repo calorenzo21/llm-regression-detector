@@ -1,0 +1,80 @@
+# Regression Detection
+
+Gates every prompt or model change to an LLM feature by scoring it against a golden dataset and comparing the result with the last approved run.
+
+## Suites and scoring
+
+**Suite**:
+A feature under test, packaged as its **Golden dataset**, its **Scorers** and its gate thresholds. The **Variant** is not part of it: it varies per **Run**.
+_Avoid_: test suite, benchmark, eval set
+
+**Suite version**:
+The identity of a **Suite**'s **Golden dataset** and **Scorers**. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold does not change it.
+
+**Golden dataset**:
+The labeled cases a **Suite** scores every **Run** against.
+_Avoid_: test set, eval dataset
+
+**Scorer**:
+A rule that grades one aspect of a case's output, such as whether the category matches or how the **Judge** rates the summary.
+_Avoid_: metric, evaluator
+
+**Judge**:
+An LLM that grades a predicted summary against the expected one using a rubric.
+_Avoid_: grader, evaluator
+
+**Variant**:
+The prompt, provider, model and parameters that a **Run** evaluates.
+_Avoid_: config, candidate
+
+## Runs and gating
+
+**Run**:
+One evaluation of a **Variant** against a **Suite**, with one result per case.
+_Avoid_: eval, execution
+
+**Baseline**:
+The approved **Run** that every **Candidate run** is gated against. It changes only through **Promotion**.
+_Avoid_: previous run, last run, reference run
+
+**Candidate run**:
+A **Run** of a proposed **Variant**, gated against the current **Baseline**.
+_Avoid_: new run, current run
+
+**Promotion**:
+The explicit act of making a **Candidate run** the new **Baseline**.
+_Avoid_: re-baseline, export
+
+**Regression**:
+A case that passes in the **Baseline** and fails in the **Candidate run**.
+_Avoid_: breakage
+
+**Improvement**:
+A case that fails in the **Baseline** and passes in the **Candidate run**.
+
+**Churn**:
+The cases that flip between the **Baseline** and the **Candidate run**: its **Regressions** plus its **Improvements**.
+_Avoid_: instability
+
+**Category collapse**:
+A drop in one category's accuracy large enough to block a **Candidate run**, even when overall accuracy rises.
+
+**Gate status**:
+The outcome of comparing a **Candidate run** with its **Baseline**: ok, warning or critical. It belongs to the comparison; a **Run** alone has none.
+_Avoid_: run status, severity, verdict
+
+**Flaky case**:
+A case whose repeats within one **Run** disagree. Unlike **Churn**, it happens inside a single Run.
+_Avoid_: unstable case, noisy case
+
+**Run history**:
+Every stored **Run**, kept to inspect trends and never used for gating.
+
+## Drift
+
+**Promotion drift**:
+A sustained decline across successive **Baselines**, each **Promotion** small enough to pass the gate.
+
+**Provider drift**:
+A change in the results of an unchanged **Variant**, caused by the provider altering the model behind the same name.
+_Avoid_: model drift

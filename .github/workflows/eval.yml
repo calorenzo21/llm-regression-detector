@@ -1,0 +1,84 @@
+# Gate de regresiones: corre el eval cuando un PR toca los prompts, el dataset
+# o el código, compara contra el baseline commiteado y bloquea el merge si el
+# resultado es CRITICAL (exit code 2 de compare-baseline).
+#
+# Nota de runtime: el modelo corre en la CPU del runner (sin GPU). Con
+# qwen2.5:7b son ~10-30 min por eval. Para equipos reales: self-hosted runner
+# con GPU, o un modelo más pequeño con su propio baseline.
+name: eval-regression-gate
+
+on:
+  pull_request:
+    paths:
+      - 'prompts/**'
+      - 'data/**'
+      - 'src/**'
+      - 'baselines/**'
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: Tests unitarios (lógica pura, sin LLM)
+        run: uv run pytest tests/ -q
+
+  eval:
+    runs-on: ubuntu-latest
+    needs: tests
+    timeout-minutes: 60
+    env:
+      OLLAMA_MODEL: qwen2.5:7b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+
+      - name: Cache del modelo de Ollama
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ env.OLLAMA_MODEL }}
+
+      - name: Instalar y arrancar Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve &
+          sleep 5
+          ollama pull "$OLLAMA_MODEL"
+
+      - name: Eval contra el baseline
+        id: eval
+        run: |
+          # Convención: se evalúa el prompt de versión más alta del repo
+          PROMPT=$(ls prompts/classifier_v*.yaml | sort -V | tail -1)
+          echo "Evaluando $PROMPT"
+          uv run regression-detector compare-baseline \
+            --baseline baselines/baseline.json \
+            --prompt "$PROMPT" | tee eval-output.txt
+
+      - name: Subir reporte HTML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: reports/
+
+      - name: Comentar el PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '## 🧪 Eval de regresión\n\n```\n';
+            try { body += fs.readFileSync('eval-output.txt', 'utf8').slice(-2500); }
+            catch { body += '(sin salida — el eval falló antes de producir resultados)'; }
+            body += '\n```\n_Reporte HTML completo en los artifacts del workflow._';
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });
