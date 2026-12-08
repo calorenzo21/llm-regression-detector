@@ -19,5 +19,5 @@ format: ## Fix what ruff can fix and reformat the code
 typecheck: ## Type-check the package with mypy strict
 	uv run mypy
 
-test: ## Run the test suite
+test: ## Run the tests
 	uv run pytest tests/
