@@ -1,6 +1,6 @@
 """Presentación de resultados: diff en consola y reporte HTML autocontenido."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
@@ -126,7 +126,7 @@ def generate_html_report(
     out_dir: str = REPORTS_DIR,
 ) -> Path:
     banner_text, banner_color = _BANNER[status]
-    generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     drift_detected, moving_avg = drift
     drift_html = (
         f"<p class='drift-bad'>⚠️ Slow drift: la media móvil ({moving_avg:.2%}) cayó bajo el umbral.</p>"
@@ -181,7 +181,7 @@ def generate_html_report(
   <tr><td>Prompt</td><td>v{previous.prompt_version} (<code>{previous.prompt_hash[:12]}</code>) →
       v{current.prompt_version} (<code>{current.prompt_hash[:12]}</code>)</td></tr>
   <tr><td>Dataset</td><td><code>{current.dataset_version[:12]}</code> (idéntico en ambos runs)</td></tr>
-  <tr><td>Runs</td><td>{previous.timestamp.strftime("%Y-%m-%d %H:%M")} → {current.timestamp.strftime("%Y-%m-%d %H:%M")} UTC</td></tr>
+  <tr><td>Runs</td><td>{previous.timestamp:%Y-%m-%d %H:%M} → {current.timestamp:%Y-%m-%d %H:%M} UTC</td></tr>
 </table>
 {judge_html}
 

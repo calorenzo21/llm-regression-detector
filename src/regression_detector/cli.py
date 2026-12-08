@@ -11,7 +11,6 @@ Códigos de salida de run/compare-baseline: 0 = ok/warning, 2 = crítico (bloque
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -61,7 +60,7 @@ def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
 
     exit_code = 0
     if previous is None:
-        print("ℹ️  No hay run anterior: este run queda como baseline.")
+        print("ℹ️  No hay run anterior: este run queda como baseline.")  # noqa: RUF001 (intentional emoji)
     else:
         diff = diff_runs(previous, current)
         if diff is None:

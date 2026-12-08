@@ -1,7 +1,7 @@
 """Fixtures compartidas: fábricas de runs sintéticos, sin tocar ningún LLM."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -43,7 +43,7 @@ def make_run(
     run_id = uuid.uuid4()
     return EvalRun(
         id=run_id,
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
         model=model,
         prompt_version=prompt_version,
         prompt_hash=prompt_hash,

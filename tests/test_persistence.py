@@ -35,7 +35,8 @@ def test_cascade_delete_no_deja_huerfanos(factory):
         conn.execute("DELETE FROM runs WHERE id = ?", (str(run.id),))
 
     huerfanos = conn.execute("SELECT COUNT(*) FROM case_results").fetchone()[0]
-    assert huerfanos == 0 and get_number_runs(conn) == 0
+    assert huerfanos == 0
+    assert get_number_runs(conn) == 0
 
 
 def test_run_summaries_deriva_accuracy(factory):

@@ -41,5 +41,6 @@ def test_datasets_distintos_no_se_comparan(factory):
 def test_sin_cambios_diff_vacio(factory):
     outcomes = {"c1": (B, B), "c2": (T, A)}
     diff = diff_runs(factory(outcomes), factory(outcomes))
-    assert diff.regressions_list == [] and diff.improvements_list == []
+    assert diff.regressions_list == []
+    assert diff.improvements_list == []
     assert diff.global_delta == 0.0

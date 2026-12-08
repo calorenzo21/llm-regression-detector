@@ -7,17 +7,14 @@ solo este módulo.
 """
 
 from time import perf_counter
-from typing import TypeVar
 
 from ollama import chat
 from pydantic import BaseModel
 
 from .models import CallStats, Messages
 
-T = TypeVar("T", bound=BaseModel)
 
-
-def structured_chat(
+def structured_chat[T: BaseModel](
     model: str,
     messages: list[Messages],
     output_model: type[T],
