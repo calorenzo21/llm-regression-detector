@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 # ======= PROMPT ENTITY ===============
 class Example(BaseModel):
     email: str
-    category: str
+    category: Category
     summary: str
 
 
@@ -34,7 +34,7 @@ class Category(StrEnum):
     GENERAL = "general"
 
     @staticmethod
-    def label_es(category: str) -> str:
+    def label_es(category: Category) -> str:
         return LABEL_ES[category]
 
 
@@ -154,6 +154,23 @@ class RunStatus(StrEnum):
     OK = "ok"
     WARNING = "warning"
     CRITICAL = "critical"
+
+
+# ======================================
+
+
+# ========== RUN SUMMARY ================
+class RunSummary(TypedDict):
+    """One row of persistence.get_run_summaries: a run without its cases."""
+
+    id: str
+    timestamp: str
+    model: str
+    prompt_version: int
+    prompt_hash: str
+    accuracy: float
+    avg_summary_score: float | None
+    avg_latency_ms: float | None
 
 
 # ======================================

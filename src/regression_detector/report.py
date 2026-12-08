@@ -5,7 +5,7 @@ from html import escape
 from pathlib import Path
 
 from .metrics import accuracy, avg_summary_score
-from .models import Category, Dataset, Difficulty, EvalRun, RunDiff, RunStatus
+from .models import CaseDiff, Category, Dataset, Difficulty, EvalRun, RunDiff, RunStatus, RunSummary
 
 REPORTS_DIR = "reports"
 
@@ -57,8 +57,8 @@ def print_diff(diff: RunDiff, previous: EvalRun, current: EvalRun, status: RunSt
     print(f"\nESTADO: {texto}\n")
 
 
-def _case_rows(pairs, dataset: Dataset | None, current: EvalRun) -> str:
-    emails = {}
+def _case_rows(pairs: list[CaseDiff], dataset: Dataset | None, current: EvalRun) -> str:
+    emails: dict[str, str] = {}
     if dataset is not None and dataset.hash == current.dataset_version:
         emails = {c.id: c.email for c in dataset.cases}
     rows = []
@@ -99,7 +99,7 @@ def _scorecard_rows(previous: EvalRun, current: EvalRun) -> str:
     return "\n".join(rows)
 
 
-def _trend_bars(summaries: list[dict]) -> str:
+def _trend_bars(summaries: list[RunSummary]) -> str:
     if not summaries:
         return "<p>(sin historial suficiente)</p>"
     bars = []
@@ -120,7 +120,7 @@ def generate_html_report(
     current: EvalRun,
     diff: RunDiff,
     status: RunStatus,
-    trend: list[dict],
+    trend: list[RunSummary],
     drift: tuple[bool, float | None] = (False, None),
     dataset: Dataset | None = None,
     out_dir: str = REPORTS_DIR,

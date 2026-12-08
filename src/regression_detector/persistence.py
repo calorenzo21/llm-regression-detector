@@ -1,7 +1,8 @@
 import sqlite3
 from pathlib import Path
+from typing import cast
 
-from .models import EvalRun
+from .models import EvalRun, RunSummary
 
 DB_PATH = "results/eval.db"
 
@@ -122,10 +123,11 @@ def get_run(conn: sqlite3.Connection, run_id: str) -> EvalRun | None:
 
 
 def get_number_runs(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) AS count FROM runs").fetchone()["count"]
+    count: int = conn.execute("SELECT COUNT(*) AS count FROM runs").fetchone()["count"]
+    return count
 
 
-def get_run_summaries(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
+def get_run_summaries(conn: sqlite3.Connection, limit: int = 20) -> list[RunSummary]:
     """Resumen ligero por run (sin hidratar los 40 casos), en orden cronológico.
 
     Alimenta la tendencia del reporte y la detección de drift: el accuracy se
@@ -146,4 +148,4 @@ def get_run_summaries(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
         """,
         (limit,),
     ).fetchall()
-    return [dict(r) for r in reversed(rows)]
+    return [cast(RunSummary, dict(r)) for r in reversed(rows)]

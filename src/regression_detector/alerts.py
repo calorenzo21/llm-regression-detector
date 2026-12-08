@@ -50,7 +50,8 @@ def send_slack_alert(webhook_url: str, lines: list[str]) -> bool:
     )
     try:
         with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
-            return response.status == 200
+            status: int = response.status
+            return status == 200
     except OSError:
         return False
 

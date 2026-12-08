@@ -11,6 +11,7 @@ Códigos de salida de run/compare-baseline: 0 = ok/warning, 2 = crítico (bloque
 """
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from .config import DriftConfig, Thresholds, classify_status, slack_webhook_url
 from .diff import diff_runs
 from .loader import load_dataset, load_prompt
 from .metrics import accuracy, detect_drift
-from .models import EvalRun, RunStatus
+from .models import EvalRun, RunStatus, RunSummary
 from .report import generate_html_report, print_diff
 from .runner import print_metrics, runner
 
@@ -30,7 +31,7 @@ DEFAULT_DATASET = "data/golden_dataset.jsonl"
 EXIT_CRITICAL = 2
 
 
-def _check_prompt_consistency(conn, current: EvalRun) -> None:
+def _check_prompt_consistency(conn: sqlite3.Connection, current: EvalRun) -> None:
     """Detecta el error del demo A: contenido del prompt cambiado sin subir la versión."""
     fila = conn.execute(
         "SELECT DISTINCT prompt_hash FROM runs WHERE prompt_version = ? AND prompt_hash != ?",
@@ -44,7 +45,7 @@ def _check_prompt_consistency(conn, current: EvalRun) -> None:
         )
 
 
-def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
+def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlite3.Connection | None = None) -> int:
     dataset = load_dataset(args.dataset)
     prompt = load_prompt(args.prompt)
 
@@ -73,7 +74,8 @@ def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
             status = classify_status(diff, Thresholds.from_env())
             print_diff(diff, previous, current, status)
 
-            trend, drift = [], (False, None)
+            trend: list[RunSummary] = []
+            drift: tuple[bool, float | None] = (False, None)
             if save_to is not None:
                 trend = persistence.get_run_summaries(save_to, limit=20)
                 cfg = DriftConfig.from_env()
@@ -102,19 +104,19 @@ def _evaluate(args, previous: EvalRun | None, save_to=None) -> int:
     return exit_code
 
 
-def cmd_run(args) -> int:
+def cmd_run(args: argparse.Namespace) -> int:
     conn = persistence.connect(args.db)
     previous = persistence.get_last_run(conn)
     return _evaluate(args, previous, save_to=conn)
 
 
-def cmd_compare_baseline(args) -> int:
+def cmd_compare_baseline(args: argparse.Namespace) -> int:
     baseline = EvalRun.model_validate_json(Path(args.baseline).read_text())
     args.no_save = True
     return _evaluate(args, baseline, save_to=None)
 
 
-def cmd_export_baseline(args) -> int:
+def cmd_export_baseline(args: argparse.Namespace) -> int:
     conn = persistence.connect(args.db)
     run = persistence.get_last_run(conn)
     if run is None:
@@ -127,7 +129,7 @@ def cmd_export_baseline(args) -> int:
     return 0
 
 
-def cmd_history(args) -> int:
+def cmd_history(args: argparse.Namespace) -> int:
     conn = persistence.connect(args.db)
     summaries = persistence.get_run_summaries(conn, limit=args.limit)
     if not summaries:
@@ -141,7 +143,7 @@ def cmd_history(args) -> int:
     return 0
 
 
-def cmd_drift(args) -> int:
+def cmd_drift(args: argparse.Namespace) -> int:
     conn = persistence.connect(args.db)
     cfg = DriftConfig.from_env()
     summaries = persistence.get_run_summaries(conn, limit=cfg.window)
@@ -161,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="regression-detector", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def add_eval_args(p):
+    def add_eval_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--prompt", required=True, help="ruta del YAML de prompt a evaluar")
         p.add_argument("--dataset", default=DEFAULT_DATASET)
         p.add_argument("--model", default=None, help="modelo de Ollama (default: $OLLAMA_MODEL)")
@@ -196,7 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     p_drift.set_defaults(fn=cmd_drift)
 
     args = parser.parse_args(argv)
-    return args.fn(args)
+    exit_code: int = args.fn(args)
+    return exit_code
 
 
 if __name__ == "__main__":

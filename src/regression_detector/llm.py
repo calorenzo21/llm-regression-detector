@@ -29,7 +29,8 @@ def structured_chat[T: BaseModel](
     )
     wall_ms = (perf_counter() - start) * 1000
 
-    parsed = output_model.model_validate_json(response.message.content)
+    # Empty content fails validation just as a missing one would
+    parsed = output_model.model_validate_json(response.message.content or "")
 
     # Ollama reporta la duración real en nanosegundos; el reloj de pared es el fallback
     total_ns = getattr(response, "total_duration", None)
