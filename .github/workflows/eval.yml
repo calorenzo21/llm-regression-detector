@@ -1,11 +1,11 @@
-# Regression gate: runs the eval when a PR touches the prompts, the dataset
-# or the code, compares it against the committed baseline, and fails if the
-# result is CRITICAL (exit code 2 from compare-baseline). Lint and tests run
-# separately in ci.yml, on every PR.
+# Regression gate: when a PR touches the prompts, the dataset or the code, it
+# makes a Run of the latest prompt, compares it with the committed Baseline,
+# and fails when the Gate status is critical (exit code 2 from
+# compare-baseline). Lint and tests run separately in ci.yml, on every PR.
 #
 # Runtime note: the model runs on the runner's CPU (no GPU). With qwen2.5:7b
-# an eval takes ~10-30 min. For real teams: a self-hosted runner with a GPU,
-# or a smaller model with its own baseline.
+# a Run takes ~10-30 min. For real teams: a self-hosted runner with a GPU, or
+# a smaller model with its own Baseline.
 name: eval-regression-gate
 
 on:
@@ -18,7 +18,7 @@ on:
 
 permissions:
   contents: read
-  # The default token is read-only; the job comments the eval output on the PR.
+  # The default token is read-only; the job comments the Run's output on the PR.
   pull-requests: write
 
 jobs:
@@ -27,10 +27,13 @@ jobs:
     timeout-minutes: 60
     env:
       OLLAMA_MODEL: qwen2.5:7b
+      # Every uv command, including `uv run`, installs exactly what uv.lock
+      # pins. Python 3.12 comes from .python-version.
+      UV_FROZEN: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --frozen
+      - run: uv sync
 
       - name: Cache the Ollama model
         uses: actions/cache@v4
@@ -45,14 +48,14 @@ jobs:
           sleep 5
           ollama pull "$OLLAMA_MODEL"
 
-      - name: Eval against the baseline
+      - name: Compare a Run with the Baseline
         id: eval
         run: |
           # Convention: evaluate the highest prompt version in the repo
           PROMPT=$(ls prompts/classifier_v*.yaml | sort -V | tail -1)
           echo "Evaluating $PROMPT"
           # Without pipefail the step takes tee's exit code and a CRITICAL
-          # result passes. tee still writes the output for the PR comment.
+          # Gate status passes. tee still writes the output for the PR comment.
           set -o pipefail
           uv run regression-detector compare-baseline \
             --baseline baselines/baseline.json \
@@ -71,9 +74,9 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            let body = '## 🧪 Regression eval\n\n```\n';
+            let body = '## 🧪 Regression gate\n\n```\n';
             try { body += fs.readFileSync('eval-output.txt', 'utf8').slice(-2500); }
-            catch { body += '(no output: the eval failed before producing results)'; }
+            catch { body += '(no output: the Run failed before producing results)'; }
             body += '\n```\n_Full HTML report in the workflow artifacts._';
             github.rest.issues.createComment({
               issue_number: context.issue.number,
