@@ -1,8 +1,8 @@
 """Settings, read once from the environment and .env, and the gate's threshold policy.
 
-`Settings` is the only code that reads the environment. The CLI builds it
-through `get_settings()` and hands each value to the code that needs it, so
-every other module stays testable without touching os.environ.
+This module is the only code that reads the environment. The CLI builds
+`Settings` through `get_settings()` and hands each value to the code that
+needs it, so every other module stays testable without touching os.environ.
 """
 
 import os
