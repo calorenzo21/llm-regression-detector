@@ -1,6 +1,5 @@
-from .config import default_model
-from .llm import structured_chat
-from .models import CallStats, ClassifierOutput, Messages, PromptConfig
+from .clients.llm import LLMClient, LLMResponse
+from .models import ClassifierOutput, Messages, PromptConfig
 
 
 def get_messages(email: str, prompt: PromptConfig) -> list[Messages]:
@@ -23,20 +22,5 @@ def get_messages(email: str, prompt: PromptConfig) -> list[Messages]:
     return messages
 
 
-def classify(
-    email: str,
-    prompt: PromptConfig,
-    model: str | None = None,
-) -> tuple[ClassifierOutput, CallStats]:
-    messages = get_messages(email=email, prompt=prompt)
-    return structured_chat(
-        model=model or default_model(),
-        messages=messages,
-        output_model=ClassifierOutput,
-    )
-
-
-def classifier(email: str, prompt: PromptConfig, model: str | None = None) -> ClassifierOutput:
-    """Alias retrocompatible: devuelve solo la salida, sin métricas."""
-    output, _ = classify(email, prompt, model)
-    return output
+async def classify(llm: LLMClient, email: str, prompt: PromptConfig) -> LLMResponse[ClassifierOutput]:
+    return await llm.complete(get_messages(email=email, prompt=prompt), ClassifierOutput)

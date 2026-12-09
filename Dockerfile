@@ -1,10 +1,10 @@
 # Empaqueta el runner + dataset + prompts + reporting. El LLM NO va dentro:
-# el contenedor habla con un Ollama externo vía OLLAMA_HOST (12-factor).
+# el contenedor habla con un Ollama externo vía LLM__OLLAMA_HOST (12-factor).
 #
 #   docker build -t regression-detector .
 #   docker run --rm \
-#     -e OLLAMA_HOST=host.docker.internal:11434 \
-#     -e OLLAMA_MODEL=qwen2.5:7b \
+#     -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
+#     -e LLM__MODEL=qwen2.5:7b \
 #     -v "$PWD/results:/app/results" -v "$PWD/reports:/app/reports" \
 #     regression-detector run --prompt prompts/classifier_v1.yaml
 

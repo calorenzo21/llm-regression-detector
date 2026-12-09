@@ -4,8 +4,6 @@ from typing import cast
 
 from .models import EvalRun, RunSummary
 
-DB_PATH = "results/eval.db"
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id              TEXT PRIMARY KEY,   -- UUID como texto
@@ -37,7 +35,7 @@ CREATE TABLE IF NOT EXISTS case_results (
 """
 
 
-def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
+def connect(db_path: str) -> sqlite3.Connection:
     if db_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)

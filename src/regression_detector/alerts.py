@@ -1,7 +1,4 @@
-"""Notificaciones del resultado de un eval: Slack si hay webhook, consola si no."""
-
-import json
-import urllib.request
+"""The alert for a gate result. A Notifier from clients/notifiers delivers it."""
 
 from .models import EvalRun, RunDiff, RunStatus
 
@@ -38,35 +35,3 @@ def build_alert_lines(
     if report_path:
         lines.append(f"Reporte completo: {report_path}")
     return lines
-
-
-def send_slack_alert(webhook_url: str, lines: list[str]) -> bool:
-    # S310: the webhook URL comes from the operator's own configuration, never from user input.
-    payload = json.dumps({"text": "\n".join(lines)}).encode()
-    request = urllib.request.Request(  # noqa: S310
-        webhook_url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
-            status: int = response.status
-            return status == 200
-    except OSError:
-        return False
-
-
-def notify(
-    status: RunStatus,
-    diff: RunDiff,
-    previous: EvalRun,
-    current: EvalRun,
-    webhook_url: str | None,
-    report_path: str | None = None,
-) -> None:
-    lines = build_alert_lines(status, diff, previous, current, report_path)
-    if webhook_url:
-        ok = send_slack_alert(webhook_url, lines)
-        print("📤 Alerta enviada a Slack" if ok else "⚠️  No se pudo enviar la alerta a Slack")
-    else:
-        print("\n".join(line.replace("*", "") for line in lines))
