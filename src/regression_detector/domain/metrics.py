@@ -4,6 +4,8 @@
 importan de aquí (una fórmula, un solo sitio que mantener).
 """
 
+from dataclasses import dataclass
+
 from .models import CaseResult, Category, Difficulty
 
 
@@ -42,6 +44,12 @@ def total_tokens(cases: list[CaseResult]) -> tuple[int, int]:
         sum(c.input_tokens or 0 for c in cases),
         sum(c.output_tokens or 0 for c in cases),
     )
+
+
+@dataclass(frozen=True)
+class DriftConfig:
+    window: int
+    threshold: float
 
 
 def detect_drift(

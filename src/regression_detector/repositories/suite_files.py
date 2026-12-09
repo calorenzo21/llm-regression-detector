@@ -5,7 +5,7 @@ from pathlib import Path
 
 from yaml import safe_load
 
-from .models import Dataset, DatasetCase, PromptConfig
+from ..domain.models import Dataset, DatasetCase, PromptConfig
 
 
 def file_hash(ruta: str) -> str:

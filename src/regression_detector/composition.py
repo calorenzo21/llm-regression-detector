@@ -1,14 +1,20 @@
-"""The composition root: the one place where settings become clients.
+"""The composition root: the one place where settings become clients and use cases.
 
 Every factory takes an optional httpx transport. In production it is None and
 the clients talk to the network; the end-to-end tests pass a scripted fake.
 """
+
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 
 from .clients.llm import LLMClient, OllamaClient
 from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
+from .domain.gate import Thresholds
+from .domain.metrics import DriftConfig
+from .services import Gate
 
 
 def make_llm_client(
@@ -40,3 +46,30 @@ def make_notifier(settings: Settings, transport: httpx.AsyncBaseTransport | None
     if settings.slack.webhook_url is None:
         return ConsoleNotifier()
     return SlackNotifier(settings.slack.webhook_url.get_secret_value(), transport=transport)
+
+
+def make_thresholds(settings: Settings) -> Thresholds:
+    return Thresholds(
+        warning=settings.warning_threshold,
+        critical=settings.critical_threshold,
+        category_critical=settings.category_critical_threshold,
+    )
+
+
+def make_drift_config(settings: Settings) -> DriftConfig:
+    return DriftConfig(window=settings.drift_window, threshold=settings.drift_threshold)
+
+
+@asynccontextmanager
+async def make_gate(
+    settings: Settings,
+    model: str | None = None,
+    judge: bool = False,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> AsyncIterator[Gate]:
+    """A Gate on the classifier's LLM, graded by the Judge if `judge`. Its clients close on exit."""
+    async with AsyncExitStack() as clients:
+        llm = await clients.enter_async_context(make_llm_client(settings, model=model, transport=transport))
+        judge_client = await clients.enter_async_context(make_judge_client(settings, transport=transport)) if judge else None
+        notifier = await clients.enter_async_context(make_notifier(settings, transport=transport))
+        yield Gate(llm, judge_client, notifier, make_thresholds(settings), make_drift_config(settings))

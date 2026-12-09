@@ -8,9 +8,10 @@ setup: ## Install the dependencies on Python 3.12 and activate the git hooks in 
 	uv sync
 	git config core.hooksPath .githooks
 
-lint: ## Check the code with ruff, without changing it
+lint: ## Check the code with ruff and the layers' imports with import-linter, without changing it
 	uv run ruff check
 	uv run ruff format --check
+	uv run lint-imports
 
 format: ## Fix what ruff can fix and reformat the code
 	uv run ruff check --fix

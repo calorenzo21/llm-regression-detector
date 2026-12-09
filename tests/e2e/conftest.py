@@ -13,8 +13,8 @@ from pydantic import BaseModel
 
 from regression_detector.cli import main
 from regression_detector.config import Settings, get_settings
-from regression_detector.loader import load_dataset
-from regression_detector.models import CaseResult, Category, DatasetCase, EvalRun
+from regression_detector.domain.models import CaseResult, Category, DatasetCase, EvalRun
+from regression_detector.repositories.suite_files import load_dataset
 
 from .fake_http import FakeHTTP, FakeOllama
 

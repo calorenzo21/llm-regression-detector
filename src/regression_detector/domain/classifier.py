@@ -1,4 +1,5 @@
-from .clients.llm import LLMClient, LLMResponse
+"""The feature under test: the conversation that asks the LLM to classify one email."""
+
 from .models import ClassifierOutput, Messages, PromptConfig
 
 
@@ -20,7 +21,3 @@ def get_messages(email: str, prompt: PromptConfig) -> list[Messages]:
 
     messages.append(Messages(role="user", content=email))
     return messages
-
-
-async def classify(llm: LLMClient, email: str, prompt: PromptConfig) -> LLMResponse[ClassifierOutput]:
-    return await llm.complete(get_messages(email=email, prompt=prompt), ClassifierOutput)

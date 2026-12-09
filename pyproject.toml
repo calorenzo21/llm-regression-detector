@@ -23,6 +23,7 @@ packages = ["src/regression_detector"]
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
@@ -44,3 +45,79 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "ASYNC", "PT", "S"]
 python_version = "3.12"
 strict = true
 files = ["src/regression_detector"]
+
+# The layers of ADR-0001. Each layer may import only what the spec's table
+# allows; `make lint` and the CI lint job fail on an import in the wrong
+# direction. Two additions to that table: `composition` is the composition
+# root, where the CLI turns settings into clients and use cases, and services
+# may import `exceptions` to handle the errors their clients raise.
+[tool.importlinter]
+root_package = "regression_detector"
+# Lets a contract name standard-library and third-party modules
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers import downwards only"
+type = "layers"
+layers = [
+    "regression_detector.cli",
+    "regression_detector.composition",
+    "regression_detector.services",
+    "regression_detector.reporting | regression_detector.clients | regression_detector.repositories",
+    "regression_detector.domain | regression_detector.config | regression_detector.exceptions",
+]
+
+[[tool.importlinter.contracts]]
+name = "The domain does no I/O and imports nothing else from the project"
+type = "forbidden"
+source_modules = ["regression_detector.domain"]
+forbidden_modules = [
+    "regression_detector.*",
+    "asyncio",
+    "dotenv",
+    "http",
+    "httpx",
+    "io",
+    "logging",
+    "os",
+    "pathlib",
+    "pydantic_settings",
+    "shutil",
+    "socket",
+    "sqlalchemy",
+    "sqlite3",
+    "subprocess",
+    "tempfile",
+    "urllib",
+]
+
+[[tool.importlinter.contracts]]
+name = "The CLI reaches the rest only through services, the composition root, settings and exceptions"
+type = "forbidden"
+source_modules = ["regression_detector.cli"]
+forbidden_modules = [
+    "regression_detector.clients",
+    "regression_detector.domain",
+    "regression_detector.reporting",
+    "regression_detector.repositories",
+]
+# Services import the domain, so only the CLI's own imports are checked
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Settings reach services, repositories and reporting through arguments, not imports"
+type = "forbidden"
+source_modules = [
+    "regression_detector.reporting",
+    "regression_detector.repositories",
+    "regression_detector.services",
+]
+forbidden_modules = ["regression_detector.config"]
+# Clients may import settings, so a service reaching them through a client is fine
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Reporting renders from the domain alone"
+type = "forbidden"
+source_modules = ["regression_detector.reporting"]
+forbidden_modules = ["regression_detector.exceptions"]

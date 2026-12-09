@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
-      - name: Ruff check and format
+      - name: Ruff check and format, and the layers' import contracts
         run: make lint
       - name: Mypy strict
         run: make typecheck

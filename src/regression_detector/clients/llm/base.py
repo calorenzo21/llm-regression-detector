@@ -7,7 +7,7 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from ...models import CallStats, Messages
+from ...domain.models import CallStats, Messages
 
 
 @dataclass(frozen=True)
