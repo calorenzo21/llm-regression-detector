@@ -1,6 +1,5 @@
-"""The alert for a gate result. The configured Notifier delivers it: Slack or the console."""
+"""The alert for a gate result. A Notifier from clients/notifiers delivers it."""
 
-from .clients.notifiers import Notifier
 from .models import EvalRun, RunDiff, RunStatus
 
 _STATUS_META = {
@@ -36,14 +35,3 @@ def build_alert_lines(
     if report_path:
         lines.append(f"Reporte completo: {report_path}")
     return lines
-
-
-async def notify(
-    notifier: Notifier,
-    status: RunStatus,
-    diff: RunDiff,
-    previous: EvalRun,
-    current: EvalRun,
-    report_path: str | None = None,
-) -> None:
-    await notifier.send(build_alert_lines(status, diff, previous, current, report_path))

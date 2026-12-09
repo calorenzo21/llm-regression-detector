@@ -1,4 +1,4 @@
-"""The one fake in the test suite: a scripted httpx transport at the HTTP edge.
+"""The one fake in the tests: a scripted httpx transport at the HTTP edge.
 
 It speaks Ollama's chat API and the Slack webhook. A request that no test
 scripted fails the test, so an end-to-end test can never reach the network.
@@ -6,6 +6,7 @@ scripted fails the test, so an end-to-end test can never reach the network.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +25,7 @@ class _Reply:
     content: str | None = None
     error: httpx.HTTPError | None = None
     status: int = 200
+    delay_seconds: float = 0
 
 
 class FakeOllama:
@@ -38,8 +40,10 @@ class FakeOllama:
         self._classifications: dict[str, _Reply] = {}
         self._verdicts: dict[str, _Reply] = {}
 
-    def classifies(self, email: str, category: str, summary: str = "A one-line summary.") -> None:
-        self._classifications[email] = _Reply(content=json.dumps({"category": category, "summary": summary}))
+    def classifies(self, email: str, category: str, summary: str = "A one-line summary.", after_seconds: float = 0) -> None:
+        self._classifications[email] = _Reply(
+            content=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds
+        )
 
     def answers_classification(self, email: str, content: str) -> None:
         """Answer the classification of `email` with raw content, valid or not."""
@@ -53,14 +57,16 @@ class FakeOllama:
         """Answer with an HTTP error, as Ollama does for a model that isn't pulled."""
         self._classifications[email] = _Reply(content=error, status=status)
 
-    def judges(self, summary: str, score: int) -> None:
+    def judges(self, summary: str, score: int, after_seconds: float = 0) -> None:
         """Grade every Judge chat about `summary` with `score`."""
-        self._verdicts[summary] = _Reply(content=json.dumps({"score": score, "reasoning": "Scripted verdict."}))
+        self._verdicts[summary] = _Reply(
+            content=json.dumps({"score": score, "reasoning": "Scripted verdict."}), delay_seconds=after_seconds
+        )
 
     def answers_verdict(self, summary: str, content: str) -> None:
         self._verdicts[summary] = _Reply(content=content)
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    async def handle(self, request: httpx.Request) -> httpx.Response:
         chat = json.loads(request.content)
         self.chats.append(chat)
         last_message = chat["messages"][-1]["content"]
@@ -75,6 +81,7 @@ class FakeOllama:
 
         if reply is None:
             pytest.fail(f"Unscripted Ollama chat for schema {sorted(requested)}: {last_message[:80]!r}")
+        await asyncio.sleep(reply.delay_seconds)
         if reply.error is not None:
             raise reply.error
         if reply.status != 200:
@@ -124,7 +131,7 @@ class FakeHTTP(httpx.AsyncBaseTransport):
         self.requests.append(request)
         origin = str(request.url.copy_with(path="/", query=None))
         if request.method == "POST" and request.url.path == "/api/chat" and origin in self._ollama:
-            return self._ollama[origin].handle(request)
+            return await self._ollama[origin].handle(request)
         if request.method == "POST" and str(request.url) in self._slack:
             return self._slack[str(request.url)].handle(request)
         self.unscripted.append(request)

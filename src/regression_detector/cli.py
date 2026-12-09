@@ -19,13 +19,14 @@ from pathlib import Path
 
 import httpx
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 from . import persistence
-from .alerts import notify
+from .alerts import build_alert_lines
 from .composition import make_judge_client, make_llm_client, make_notifier
-from .config import DriftConfig, Settings, Thresholds, classify_status, get_settings
+from .config import Settings, classify_status, get_settings, renamed_variables_in_use
 from .diff import diff_runs
-from .exceptions import NotificationError, RegressionDetectorError
+from .exceptions import ConfigurationError, NotificationError, RegressionDetectorError
 from .loader import load_dataset, load_prompt
 from .metrics import accuracy, detect_drift
 from .models import EvalRun, RunDiff, RunStatus, RunSummary
@@ -35,7 +36,6 @@ from .runner import print_metrics, runner
 DEFAULT_DATASET = "data/golden_dataset.jsonl"
 EXIT_ERROR = 1
 EXIT_CRITICAL = 2
-EXIT_USAGE = 2
 
 
 def _check_prompt_consistency(conn: sqlite3.Connection, current: EvalRun) -> None:
@@ -50,18 +50,6 @@ def _check_prompt_consistency(conn: sqlite3.Connection, current: EvalRun) -> Non
             f"que en runs anteriores ({fila[0][:12]} ≠ {current.prompt_hash[:12]}). "
             "¿Editaste el prompt sin subir la versión?"
         )
-
-
-def _thresholds(settings: Settings) -> Thresholds:
-    return Thresholds(
-        warning=settings.warning_threshold,
-        critical=settings.critical_threshold,
-        category_critical=settings.category_critical_threshold,
-    )
-
-
-def _drift_config(settings: Settings) -> DriftConfig:
-    return DriftConfig(window=settings.drift_window, threshold=settings.drift_threshold)
 
 
 def _db_path(args: argparse.Namespace, settings: Settings) -> str:
@@ -79,7 +67,7 @@ async def _alert(
 ) -> None:
     async with make_notifier(settings, transport=transport) as notifier:
         try:
-            await notify(notifier, status, diff, previous, current, report_path)
+            await notifier.send(build_alert_lines(status, diff, previous, current, report_path))
         except NotificationError as error:
             print(f"⚠️  No se pudo enviar la alerta a Slack ({error})")
             return
@@ -122,14 +110,14 @@ async def _evaluate(
                 "no se puede diffear. Este run será el nuevo baseline del dataset actual."
             )
         else:
-            status = classify_status(diff, _thresholds(settings))
+            status = classify_status(diff, settings.thresholds)
             print_diff(diff, previous, current, status)
 
             trend: list[RunSummary] = []
             drift: tuple[bool, float | None] = (False, None)
             if save_to is not None:
                 trend = persistence.get_run_summaries(save_to, limit=20)
-                cfg = _drift_config(settings)
+                cfg = settings.drift
                 accuracies = [s["accuracy"] for s in trend] + [accuracy(current.result_cases)]
                 drift = detect_drift(accuracies, cfg.window, cfg.threshold)
                 if drift[0]:
@@ -196,7 +184,7 @@ def cmd_history(args: argparse.Namespace, settings: Settings, transport: httpx.A
 
 def cmd_drift(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
     conn = persistence.connect(_db_path(args, settings))
-    cfg = _drift_config(settings)
+    cfg = settings.drift
     summaries = persistence.get_run_summaries(conn, limit=cfg.window)
     detected, moving_avg = detect_drift([s["accuracy"] for s in summaries], cfg.window, cfg.threshold)
     if moving_avg is None:
@@ -209,13 +197,24 @@ def cmd_drift(args: argparse.Namespace, settings: Settings, transport: httpx.Asy
     return 0
 
 
-def _describe_invalid_settings(error: ValidationError) -> str:
-    """Name each bad setting by its environment variable, never echoing its value."""
-    lines = ["Invalid settings (environment or .env):"]
-    for problem in error.errors():
-        variable = "__".join(str(part) for part in problem["loc"]).upper()
-        lines.append(f"  {variable}: {problem['msg']}")
-    return "\n".join(lines)
+def _load_settings() -> Settings:
+    """The settings, or a ConfigurationError naming each bad variable but never its value."""
+    for old, new in renamed_variables_in_use().items():
+        print(f"Warning: {old} is no longer read: set {new} instead.", file=sys.stderr)
+    try:
+        return get_settings()
+    except ValidationError as error:
+        lines = ["Invalid settings (environment or .env):"]
+        for problem in error.errors():
+            variable = "__".join(str(part) for part in problem["loc"]).upper()
+            lines.append(f"  {variable}: {problem['msg']}")
+        raise ConfigurationError("\n".join(lines)) from error
+    except SettingsError as error:
+        # A variable named after a whole group, such as DB, is read as that group in JSON
+        raise ConfigurationError(
+            f"Invalid settings (environment or .env): {error}. "
+            "A variable named after a group (LLM, JUDGE, DB, SLACK) must hold the group as JSON."
+        ) from error
 
 
 def main(argv: list[str] | None = None, transport: httpx.AsyncBaseTransport | None = None) -> int:
@@ -260,11 +259,7 @@ def main(argv: list[str] | None = None, transport: httpx.AsyncBaseTransport | No
     args = parser.parse_args(argv)
     try:
         # Read before any client exists, so .env shapes every client
-        settings = get_settings()
-    except ValidationError as error:
-        print(_describe_invalid_settings(error), file=sys.stderr)
-        return EXIT_USAGE
-    try:
+        settings = _load_settings()
         exit_code: int = args.fn(args, settings, transport)
     except RegressionDetectorError as error:
         print(f"Error: {error}", file=sys.stderr)

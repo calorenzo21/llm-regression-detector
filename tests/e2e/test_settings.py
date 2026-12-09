@@ -3,35 +3,25 @@
 from pathlib import Path
 
 
-def _compare_against_a_matching_baseline(run_cli, suite, ollama):
+def _compare_against_a_matching_baseline(suite, ollama, compare):
     for case in suite.cases:
         ollama.classifies(case.email, case.expected_category)
-    baseline = suite.baseline(suite.all_correct())
-    return run_cli(
-        "compare-baseline",
-        "--baseline",
-        str(baseline),
-        "--prompt",
-        str(suite.prompt),
-        "--dataset",
-        str(suite.dataset),
-        "--no-report",
-    )
+    return compare(suite.baseline(suite.all_correct()))
 
 
-def test_the_ollama_host_in_dotenv_receives_the_requests(suite, http, run_cli, monkeypatch):
+def test_the_ollama_host_in_dotenv_receives_the_requests(suite, http, compare, monkeypatch):
     monkeypatch.delenv("LLM__OLLAMA_HOST")
     Path(".env").write_text("LLM__OLLAMA_HOST=http://ollama.from-dotenv:11434\n")
 
-    result = _compare_against_a_matching_baseline(run_cli, suite, http.ollama("http://ollama.from-dotenv:11434"))
+    result = _compare_against_a_matching_baseline(suite, http.ollama("http://ollama.from-dotenv:11434"), compare)
 
     assert result.exit_code == 0
 
 
-def test_a_host_without_a_scheme_is_reached_over_http(suite, http, run_cli, monkeypatch):
+def test_a_host_without_a_scheme_is_reached_over_http(suite, http, compare, monkeypatch):
     monkeypatch.setenv("LLM__OLLAMA_HOST", "ollama.bare:11434")
 
-    result = _compare_against_a_matching_baseline(run_cli, suite, http.ollama("http://ollama.bare:11434"))
+    result = _compare_against_a_matching_baseline(suite, http.ollama("http://ollama.bare:11434"), compare)
 
     assert result.exit_code == 0
 
@@ -41,7 +31,7 @@ def test_invalid_settings_stop_the_cli_before_any_call_and_name_the_variable(sui
 
     result = run_cli("compare-baseline", "--baseline", "baseline.json", "--prompt", str(suite.prompt))
 
-    assert result.exit_code == 2
+    assert result.exit_code == 1
     assert "LLM__TIMEOUT_SECONDS: Input should be greater than 0" in result.stderr
 
 
@@ -50,6 +40,25 @@ def test_an_invalid_webhook_is_rejected_without_echoing_it(run_cli, monkeypatch)
 
     result = run_cli("history")
 
-    assert result.exit_code == 2
+    assert result.exit_code == 1
     assert "SLACK__WEBHOOK_URL" in result.stderr
     assert "secret-token" not in result.stderr
+
+
+def test_a_variable_named_after_a_whole_group_is_rejected_with_a_message(run_cli, monkeypatch):
+    monkeypatch.setenv("DB", "postgres")
+
+    result = run_cli("history")
+
+    assert result.exit_code == 1
+    assert "Invalid settings" in result.stderr
+    assert "DB" in result.stderr
+
+
+def test_a_renamed_variable_still_in_dotenv_draws_a_warning_naming_its_new_name(suite, ollama, compare):
+    Path(".env").write_text("OLLAMA_MODEL=llama3\n")
+
+    result = _compare_against_a_matching_baseline(suite, ollama, compare)
+
+    assert result.exit_code == 0
+    assert "OLLAMA_MODEL is no longer read: set LLM__MODEL instead" in result.stderr

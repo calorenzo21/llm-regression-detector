@@ -9,6 +9,10 @@ class RegressionDetectorError(Exception):
     """Root of every error the project raises on purpose."""
 
 
+class ConfigurationError(RegressionDetectorError):
+    """The settings are invalid, so nothing can start."""
+
+
 class InvalidOutputError(RegressionDetectorError):
     """The LLM answered, but its answer does not parse into the requested schema."""
 

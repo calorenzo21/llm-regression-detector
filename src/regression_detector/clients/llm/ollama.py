@@ -1,5 +1,6 @@
 """Ollama's chat API over HTTP: the free local provider."""
 
+import asyncio
 from collections.abc import Sequence
 from time import perf_counter
 
@@ -30,12 +31,12 @@ class OllamaClient(LLMClient):
         host: str,
         model: str,
         timeout_seconds: float,
-        temperature: float = 0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.model = model
         self._host = host
-        self._temperature = temperature
+        self._timeout_seconds = timeout_seconds
+        # httpx bounds each phase of a request; _post_chat also bounds the whole call
         self._http = httpx.AsyncClient(base_url=host, timeout=timeout_seconds, transport=transport)
 
     async def complete[T: BaseModel](self, messages: Sequence[Messages], output_schema: type[T]) -> LLMResponse[T]:
@@ -47,7 +48,8 @@ class OllamaClient(LLMClient):
                 "stream": False,
                 # Ollama constrains the answer to this JSON schema
                 "format": output_schema.model_json_schema(),
-                "options": {"temperature": self._temperature},
+                # Deterministic answers, so a delta between Runs is signal rather than sampling noise
+                "options": {"temperature": 0},
             }
         )
         wall_ms = (perf_counter() - start) * 1000
@@ -73,7 +75,10 @@ class OllamaClient(LLMClient):
 
     async def _post_chat(self, body: dict[str, object]) -> httpx.Response:
         try:
-            response = await self._http.post("/api/chat", json=body)
+            async with asyncio.timeout(self._timeout_seconds):
+                response = await self._http.post("/api/chat", json=body)
+        except TimeoutError as exc:
+            raise LLMTransportError(f"Ollama at {self._host} did not answer within {self._timeout_seconds:g}s") from exc
         except httpx.HTTPError as exc:
             raise LLMTransportError(f"Could not reach Ollama at {self._host}: {type(exc).__name__} {exc}".strip()) from exc
         if response.is_error:

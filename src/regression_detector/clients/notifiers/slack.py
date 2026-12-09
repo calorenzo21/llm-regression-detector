@@ -7,16 +7,13 @@ import httpx
 from ...exceptions import NotificationError
 from .base import Notifier
 
+TIMEOUT_SECONDS = 10
+
 
 class SlackNotifier(Notifier):
-    def __init__(
-        self,
-        webhook_url: str,
-        timeout_seconds: float = 10,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
+    def __init__(self, webhook_url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._webhook_url = webhook_url
-        self._http = httpx.AsyncClient(timeout=timeout_seconds, transport=transport)
+        self._http = httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=transport)
 
     async def send(self, lines: Sequence[str]) -> None:
         try:

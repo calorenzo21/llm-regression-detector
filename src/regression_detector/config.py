@@ -5,14 +5,26 @@ through `get_settings()` and hands each value to the code that needs it, so
 every other module stays testable without touching os.environ.
 """
 
+import os
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
+from dotenv import dotenv_values
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .models import RunDiff, RunStatus
+
+ENV_FILE = ".env"
+
+# Variables read before the settings had groups, and the names that replaced them
+RENAMED_VARIABLES = {
+    "OLLAMA_MODEL": "LLM__MODEL",
+    "OLLAMA_HOST": "LLM__OLLAMA_HOST",
+    "JUDGE_MODEL": "JUDGE__MODEL",
+    "SLACK_WEBHOOK_URL": "SLACK__WEBHOOK_URL",
+}
 
 
 def _drop_empty(data: Any) -> Any:
@@ -84,7 +96,7 @@ class SlackSettings(_Group):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_nested_delimiter="__",
         frozen=True,
         extra="ignore",
@@ -108,6 +120,18 @@ class Settings(BaseSettings):
     def _empty_means_default(cls, data: Any) -> Any:
         return _drop_empty(data)
 
+    @property
+    def thresholds(self) -> "Thresholds":
+        return Thresholds(
+            warning=self.warning_threshold,
+            critical=self.critical_threshold,
+            category_critical=self.category_critical_threshold,
+        )
+
+    @property
+    def drift(self) -> "DriftConfig":
+        return DriftConfig(window=self.drift_window, threshold=self.drift_threshold)
+
 
 @cache
 def get_settings() -> Settings:
@@ -115,19 +139,30 @@ def get_settings() -> Settings:
     return Settings()
 
 
+def renamed_variables_in_use() -> dict[str, str]:
+    """Each renamed variable still set in the environment or .env, mapped to its new name.
+
+    Settings ignores the old names, so an upgraded .env would otherwise fall
+    back to the defaults without a word.
+    """
+    values = {**dotenv_values(ENV_FILE), **os.environ}
+    present = {name.upper() for name, value in values.items() if value}
+    return {old: new for old, new in RENAMED_VARIABLES.items() if old in present}
+
+
 @dataclass(frozen=True)
 class Thresholds:
     # Deltas as fractions (0.03 = 3 percentage points)
-    warning: float = 0.03
-    critical: float = 0.08
+    warning: float
+    critical: float
     # A single category's drop that counts as a collapse even when overall accuracy rises
-    category_critical: float = 0.25
+    category_critical: float
 
 
 @dataclass(frozen=True)
 class DriftConfig:
-    window: int = 7
-    threshold: float = 0.85
+    window: int
+    threshold: float
 
 
 def classify_status(diff: RunDiff, thresholds: Thresholds) -> RunStatus:

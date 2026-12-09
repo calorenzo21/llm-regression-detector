@@ -22,13 +22,18 @@ ENV_TEST = Path(__file__).parents[2] / ".env.test"
 OLLAMA_HOST = "http://ollama.test:11434"
 
 
-def _settings_variables() -> list[str]:
-    """The environment variable, or prefix, behind every setting."""
-    names = []
-    for name, field in Settings.model_fields.items():
-        is_group = isinstance(field.annotation, type) and issubclass(field.annotation, BaseModel)
-        names.append(f"{name}__" if is_group else name)
-    return [n.upper() for n in names]
+# Read before the settings groups existed. The CLI warns when it finds them.
+RENAMED_VARIABLES = ("OLLAMA_MODEL", "OLLAMA_HOST", "JUDGE_MODEL", "SLACK_WEBHOOK_URL")
+
+
+def _reads_settings(variable: str) -> bool:
+    """Whether the CLI would read `variable` into its settings, or warn about it."""
+    name = variable.upper()
+    for field, info in Settings.model_fields.items():
+        is_group = isinstance(info.annotation, type) and issubclass(info.annotation, BaseModel)
+        if name == field.upper() or (is_group and name.startswith(f"{field.upper()}__")):
+            return True
+    return name in RENAMED_VARIABLES
 
 
 @pytest.fixture(autouse=True)
@@ -38,9 +43,8 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     Settings exported in the developer's shell are removed and the repo's .env
     stays out of reach, so a test can't pick up a real webhook or API key.
     """
-    variables = _settings_variables()
     for name in list(os.environ):
-        if any(name.upper() == v or (v.endswith("__") and name.upper().startswith(v)) for v in variables):
+        if _reads_settings(name):
             monkeypatch.delenv(name)
     for line in ENV_TEST.read_text().splitlines():
         if line.strip() and not line.lstrip().startswith("#"):
@@ -80,6 +84,26 @@ def run_cli(http: FakeHTTP, capsys: pytest.CaptureFixture[str]) -> Callable[...,
         exit_code = main(list(args), transport=http)
         captured = capsys.readouterr()
         return CliResult(exit_code, captured.out, captured.err)
+
+    return run
+
+
+@pytest.fixture
+def compare(run_cli: Callable[..., CliResult], suite: "SuiteFiles") -> Callable[..., CliResult]:
+    """compare-baseline of the temp Suite's prompt and dataset against `baseline`, with no HTML report."""
+
+    def run(baseline: Path, *extra: str) -> CliResult:
+        return run_cli(
+            "compare-baseline",
+            "--baseline",
+            str(baseline),
+            "--prompt",
+            str(suite.prompt),
+            "--dataset",
+            str(suite.dataset),
+            "--no-report",
+            *extra,
+        )
 
     return run
 

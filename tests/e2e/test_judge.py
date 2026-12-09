@@ -1,34 +1,19 @@
 """The Judge end to end: its own model and timeout, on the same fake Ollama."""
 
 
-def _compare_with_judge(run_cli, suite):
-    baseline = suite.baseline(suite.all_correct())
-    return run_cli(
-        "compare-baseline",
-        "--baseline",
-        str(baseline),
-        "--prompt",
-        str(suite.prompt),
-        "--dataset",
-        str(suite.dataset),
-        "--no-report",
-        "--judge",
-    )
-
-
 def _classify_all_correctly(suite, ollama):
     for case in suite.cases:
         ollama.classifies(case.email, case.expected_category, summary=f"Summary of {case.id}.")
 
 
-def test_the_judge_grades_on_its_own_model(suite, ollama, run_cli, monkeypatch):
+def test_the_judge_grades_on_its_own_model(suite, ollama, compare, monkeypatch):
     monkeypatch.setenv("LLM__MODEL", "candidate-model")
     monkeypatch.setenv("JUDGE__MODEL", "judge-model")
     _classify_all_correctly(suite, ollama)
     for case in suite.cases:
         ollama.judges(f"Summary of {case.id}.", score=4)
 
-    result = _compare_with_judge(run_cli, suite)
+    result = compare(suite.baseline(suite.all_correct()), "--judge")
 
     assert result.exit_code == 0
     assert "Calidad media del resumen (judge 1-5): 4.00" in result.stdout
@@ -36,31 +21,27 @@ def test_the_judge_grades_on_its_own_model(suite, ollama, run_cli, monkeypatch):
     assert models_by_schema == {(("category", "summary"), "candidate-model"), (("reasoning", "score"), "judge-model")}
 
 
-def test_an_unparseable_verdict_leaves_its_case_unscored(suite, ollama, run_cli):
+def test_an_unparseable_verdict_leaves_its_case_unscored(suite, ollama, compare):
     _classify_all_correctly(suite, ollama)
     *graded, garbled = suite.cases
     for case in graded:
         ollama.judges(f"Summary of {case.id}.", score=4)
     ollama.answers_verdict(f"Summary of {garbled.id}.", "I would give it a four.")
 
-    result = _compare_with_judge(run_cli, suite)
+    result = compare(suite.baseline(suite.all_correct()), "--judge")
 
     assert result.exit_code == 0
     assert "Calidad media del resumen (judge 1-5): 4.00" in result.stdout
 
 
-def test_each_call_is_bounded_by_its_configured_timeout(suite, ollama, http, run_cli, monkeypatch):
-    monkeypatch.setenv("LLM__TIMEOUT_SECONDS", "7")
-    monkeypatch.setenv("JUDGE__TIMEOUT_SECONDS", "30")
-    monkeypatch.setenv("JUDGE__MODEL", "judge-model")
+def test_a_verdict_slower_than_the_judge_timeout_stops_the_run(suite, ollama, compare, monkeypatch):
+    monkeypatch.setenv("LLM__TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("JUDGE__TIMEOUT_SECONDS", "0.05")
     _classify_all_correctly(suite, ollama)
     for case in suite.cases:
-        ollama.judges(f"Summary of {case.id}.", score=4)
+        ollama.judges(f"Summary of {case.id}.", score=4, after_seconds=1)
 
-    _compare_with_judge(run_cli, suite)
+    result = compare(suite.baseline(suite.all_correct()), "--judge")
 
-    read_timeouts = {
-        ("judge" if b'"judge-model"' in request.content else "classifier", request.extensions["timeout"]["read"])
-        for request in http.requests
-    }
-    assert read_timeouts == {("classifier", 7.0), ("judge", 30.0)}
+    assert result.exit_code == 1
+    assert "did not answer within 0.05s" in result.stderr
