@@ -5,14 +5,12 @@ igualdad exacta: "pide un reembolso" y "solicita la devolución" son el mismo
 resumen. Un LLM con rúbrica convierte ese juicio difuso en un número.
 
 Sesgo conocido: por defecto el judge es el mismo modelo que clasifica
-(self-preference). Mitigación disponible vía JUDGE_MODEL en el entorno.
+(self-preference). Mitigación disponible vía JUDGE__MODEL en el entorno.
 """
 
-from pydantic import ValidationError
-
-from .config import judge_model
-from .llm import structured_chat
-from .models import CallStats, JudgeVerdict, Messages
+from .clients.llm import LLMClient
+from .exceptions import InvalidOutputError
+from .models import JudgeVerdict, Messages
 
 RUBRIC = """Eres un evaluador estricto de resúmenes de emails de soporte al cliente.
 
@@ -31,13 +29,13 @@ Reglas:
 - Sé conciso en el razonamiento (una frase)."""
 
 
-def judge_summary(
+async def judge_summary(
+    llm: LLMClient,
     email: str,
     reference_summary: str,
     predicted_summary: str,
-    model: str | None = None,
-) -> tuple[JudgeVerdict | None, CallStats | None]:
-    """Devuelve (veredicto, stats), o (None, None) si el judge no produjo un score válido."""
+) -> JudgeVerdict | None:
+    """The Judge's verdict, or None when its answer does not parse into one."""
     messages: list[Messages] = [
         Messages(role="system", content=RUBRIC),
         Messages(
@@ -48,11 +46,8 @@ def judge_summary(
         ),
     ]
     try:
-        return structured_chat(
-            model=model or judge_model(),
-            messages=messages,
-            output_model=JudgeVerdict,
-        )
-    except ValidationError:
-        # Un judge caprichoso no debe tumbar un eval de 40 casos: se registra sin score
-        return None, None
+        response = await llm.complete(messages, JudgeVerdict)
+    except InvalidOutputError:
+        # A capricious Judge must not sink a whole Run: the case stays unscored
+        return None
+    return response.output

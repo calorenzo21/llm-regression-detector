@@ -1,0 +1,131 @@
+"""The one fake in the test suite: a scripted httpx transport at the HTTP edge.
+
+It speaks Ollama's chat API and the Slack webhook. A request that no test
+scripted fails the test, so an end-to-end test can never reach the network.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import pytest
+
+# What every scripted Ollama answer reports about the call
+DURATION_NS = 250_000_000
+PROMPT_TOKENS = 120
+COMPLETION_TOKENS = 30
+
+
+@dataclass(frozen=True)
+class _Reply:
+    content: str | None = None
+    error: httpx.HTTPError | None = None
+    status: int = 200
+
+
+class FakeOllama:
+    """An Ollama server that answers only the chats a test scripted.
+
+    A chat is told apart by the output schema it requests: the classifier asks
+    for a category, the Judge for a score.
+    """
+
+    def __init__(self) -> None:
+        self.chats: list[dict[str, Any]] = []
+        self._classifications: dict[str, _Reply] = {}
+        self._verdicts: dict[str, _Reply] = {}
+
+    def classifies(self, email: str, category: str, summary: str = "A one-line summary.") -> None:
+        self._classifications[email] = _Reply(content=json.dumps({"category": category, "summary": summary}))
+
+    def answers_classification(self, email: str, content: str) -> None:
+        """Answer the classification of `email` with raw content, valid or not."""
+        self._classifications[email] = _Reply(content=content)
+
+    def fails_classification(self, email: str, error: httpx.HTTPError) -> None:
+        """Raise `error` in the transport, as a dropped connection or a timeout would."""
+        self._classifications[email] = _Reply(error=error)
+
+    def refuses_classification(self, email: str, status: int, error: str) -> None:
+        """Answer with an HTTP error, as Ollama does for a model that isn't pulled."""
+        self._classifications[email] = _Reply(content=error, status=status)
+
+    def judges(self, summary: str, score: int) -> None:
+        """Grade every Judge chat about `summary` with `score`."""
+        self._verdicts[summary] = _Reply(content=json.dumps({"score": score, "reasoning": "Scripted verdict."}))
+
+    def answers_verdict(self, summary: str, content: str) -> None:
+        self._verdicts[summary] = _Reply(content=content)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        chat = json.loads(request.content)
+        self.chats.append(chat)
+        last_message = chat["messages"][-1]["content"]
+        requested = chat.get("format", {}).get("properties", {})
+
+        if "category" in requested:
+            reply = self._classifications.get(last_message)
+        elif "score" in requested:
+            reply = next((r for summary, r in self._verdicts.items() if summary in last_message), None)
+        else:
+            reply = None
+
+        if reply is None:
+            pytest.fail(f"Unscripted Ollama chat for schema {sorted(requested)}: {last_message[:80]!r}")
+        if reply.error is not None:
+            raise reply.error
+        if reply.status != 200:
+            return httpx.Response(reply.status, json={"error": reply.content})
+        return httpx.Response(
+            200,
+            json={
+                "model": chat["model"],
+                "created_at": "2026-01-01T00:00:00Z",
+                "message": {"role": "assistant", "content": reply.content},
+                "done": True,
+                "total_duration": DURATION_NS,
+                "prompt_eval_count": PROMPT_TOKENS,
+                "eval_count": COMPLETION_TOKENS,
+            },
+        )
+
+
+class FakeSlackWebhook:
+    """A Slack incoming webhook that records what it was sent."""
+
+    def __init__(self, status: int) -> None:
+        self.status = status
+        self.messages: list[str] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.messages.append(json.loads(request.content)["text"])
+        return httpx.Response(self.status, text="ok" if self.status == 200 else "invalid_payload")
+
+
+class FakeHTTP(httpx.AsyncBaseTransport):
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.unscripted: list[httpx.Request] = []
+        self._ollama: dict[str, FakeOllama] = {}
+        self._slack: dict[str, FakeSlackWebhook] = {}
+
+    def ollama(self, host: str) -> FakeOllama:
+        """The Ollama server at `host`, such as "http://ollama.test:11434"."""
+        return self._ollama.setdefault(str(httpx.URL(host).copy_with(path="/")), FakeOllama())
+
+    def slack_webhook(self, url: str, status: int = 200) -> FakeSlackWebhook:
+        self._slack[url] = FakeSlackWebhook(status)
+        return self._slack[url]
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        origin = str(request.url.copy_with(path="/", query=None))
+        if request.method == "POST" and request.url.path == "/api/chat" and origin in self._ollama:
+            return self._ollama[origin].handle(request)
+        if request.method == "POST" and str(request.url) in self._slack:
+            return self._slack[str(request.url)].handle(request)
+        self.unscripted.append(request)
+        pytest.fail(f"Unscripted request: {request.method} {request.url}")

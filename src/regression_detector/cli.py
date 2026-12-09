@@ -11,24 +11,31 @@ Códigos de salida de run/compare-baseline: 0 = ok/warning, 2 = crítico (bloque
 """
 
 import argparse
+import asyncio
 import sqlite3
 import sys
+from contextlib import AsyncExitStack
 from pathlib import Path
 
-from dotenv import load_dotenv
+import httpx
+from pydantic import ValidationError
 
 from . import persistence
 from .alerts import notify
-from .config import DriftConfig, Thresholds, classify_status, slack_webhook_url
+from .composition import make_judge_client, make_llm_client, make_notifier
+from .config import DriftConfig, Settings, Thresholds, classify_status, get_settings
 from .diff import diff_runs
+from .exceptions import NotificationError, RegressionDetectorError
 from .loader import load_dataset, load_prompt
 from .metrics import accuracy, detect_drift
-from .models import EvalRun, RunStatus, RunSummary
+from .models import EvalRun, RunDiff, RunStatus, RunSummary
 from .report import generate_html_report, print_diff
 from .runner import print_metrics, runner
 
 DEFAULT_DATASET = "data/golden_dataset.jsonl"
+EXIT_ERROR = 1
 EXIT_CRITICAL = 2
+EXIT_USAGE = 2
 
 
 def _check_prompt_consistency(conn: sqlite3.Connection, current: EvalRun) -> None:
@@ -45,7 +52,48 @@ def _check_prompt_consistency(conn: sqlite3.Connection, current: EvalRun) -> Non
         )
 
 
-def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlite3.Connection | None = None) -> int:
+def _thresholds(settings: Settings) -> Thresholds:
+    return Thresholds(
+        warning=settings.warning_threshold,
+        critical=settings.critical_threshold,
+        category_critical=settings.category_critical_threshold,
+    )
+
+
+def _drift_config(settings: Settings) -> DriftConfig:
+    return DriftConfig(window=settings.drift_window, threshold=settings.drift_threshold)
+
+
+def _db_path(args: argparse.Namespace, settings: Settings) -> str:
+    return str(args.db or settings.db.sqlite_path)
+
+
+async def _alert(
+    settings: Settings,
+    transport: httpx.AsyncBaseTransport | None,
+    status: RunStatus,
+    diff: RunDiff,
+    previous: EvalRun,
+    current: EvalRun,
+    report_path: str | None,
+) -> None:
+    async with make_notifier(settings, transport=transport) as notifier:
+        try:
+            await notify(notifier, status, diff, previous, current, report_path)
+        except NotificationError as error:
+            print(f"⚠️  No se pudo enviar la alerta a Slack ({error})")
+            return
+    if settings.slack.webhook_url is not None:
+        print("📤 Alerta enviada a Slack")
+
+
+async def _evaluate(
+    args: argparse.Namespace,
+    settings: Settings,
+    transport: httpx.AsyncBaseTransport | None,
+    previous: EvalRun | None,
+    save_to: sqlite3.Connection | None = None,
+) -> int:
     dataset = load_dataset(args.dataset)
     prompt = load_prompt(args.prompt)
 
@@ -55,7 +103,10 @@ def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlit
         f"· judge {'ON' if args.judge else 'OFF'}\n"
     )
 
-    current = runner(prompt, dataset, model=args.model, judge=args.judge, verbose=args.verbose)
+    async with AsyncExitStack() as clients:
+        llm = await clients.enter_async_context(make_llm_client(settings, model=args.model, transport=transport))
+        judge = await clients.enter_async_context(make_judge_client(settings, transport=transport)) if args.judge else None
+        current = await runner(prompt, dataset, llm, judge=judge, verbose=args.verbose)
     print()
     print_metrics(current.result_cases)
 
@@ -71,14 +122,14 @@ def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlit
                 "no se puede diffear. Este run será el nuevo baseline del dataset actual."
             )
         else:
-            status = classify_status(diff, Thresholds.from_env())
+            status = classify_status(diff, _thresholds(settings))
             print_diff(diff, previous, current, status)
 
             trend: list[RunSummary] = []
             drift: tuple[bool, float | None] = (False, None)
             if save_to is not None:
                 trend = persistence.get_run_summaries(save_to, limit=20)
-                cfg = DriftConfig.from_env()
+                cfg = _drift_config(settings)
                 accuracies = [s["accuracy"] for s in trend] + [accuracy(current.result_cases)]
                 drift = detect_drift(accuracies, cfg.window, cfg.threshold)
                 if drift[0]:
@@ -91,7 +142,7 @@ def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlit
                 path = None
 
             if status is not RunStatus.OK or args.alert:
-                notify(status, diff, previous, current, slack_webhook_url(), str(path) if path else None)
+                await _alert(settings, transport, status, diff, previous, current, str(path) if path else None)
 
             if status is RunStatus.CRITICAL:
                 exit_code = EXIT_CRITICAL
@@ -104,20 +155,20 @@ def _evaluate(args: argparse.Namespace, previous: EvalRun | None, save_to: sqlit
     return exit_code
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    conn = persistence.connect(args.db)
+def cmd_run(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
+    conn = persistence.connect(_db_path(args, settings))
     previous = persistence.get_last_run(conn)
-    return _evaluate(args, previous, save_to=conn)
+    return asyncio.run(_evaluate(args, settings, transport, previous, save_to=conn))
 
 
-def cmd_compare_baseline(args: argparse.Namespace) -> int:
+def cmd_compare_baseline(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
     baseline = EvalRun.model_validate_json(Path(args.baseline).read_text())
     args.no_save = True
-    return _evaluate(args, baseline, save_to=None)
+    return asyncio.run(_evaluate(args, settings, transport, baseline, save_to=None))
 
 
-def cmd_export_baseline(args: argparse.Namespace) -> int:
-    conn = persistence.connect(args.db)
+def cmd_export_baseline(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
+    conn = persistence.connect(_db_path(args, settings))
     run = persistence.get_last_run(conn)
     if run is None:
         print("No hay runs guardados que exportar.")
@@ -129,8 +180,8 @@ def cmd_export_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_history(args: argparse.Namespace) -> int:
-    conn = persistence.connect(args.db)
+def cmd_history(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
+    conn = persistence.connect(_db_path(args, settings))
     summaries = persistence.get_run_summaries(conn, limit=args.limit)
     if not summaries:
         print("No hay runs guardados.")
@@ -143,9 +194,9 @@ def cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_drift(args: argparse.Namespace) -> int:
-    conn = persistence.connect(args.db)
-    cfg = DriftConfig.from_env()
+def cmd_drift(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
+    conn = persistence.connect(_db_path(args, settings))
+    cfg = _drift_config(settings)
     summaries = persistence.get_run_summaries(conn, limit=cfg.window)
     detected, moving_avg = detect_drift([s["accuracy"] for s in summaries], cfg.window, cfg.threshold)
     if moving_avg is None:
@@ -158,15 +209,24 @@ def cmd_drift(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    load_dotenv()
+def _describe_invalid_settings(error: ValidationError) -> str:
+    """Name each bad setting by its environment variable, never echoing its value."""
+    lines = ["Invalid settings (environment or .env):"]
+    for problem in error.errors():
+        variable = "__".join(str(part) for part in problem["loc"]).upper()
+        lines.append(f"  {variable}: {problem['msg']}")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None, transport: httpx.AsyncBaseTransport | None = None) -> int:
+    """Run the CLI. `transport` replaces the network under every client, for tests."""
     parser = argparse.ArgumentParser(prog="regression-detector", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add_eval_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--prompt", required=True, help="ruta del YAML de prompt a evaluar")
         p.add_argument("--dataset", default=DEFAULT_DATASET)
-        p.add_argument("--model", default=None, help="modelo de Ollama (default: $OLLAMA_MODEL)")
+        p.add_argument("--model", default=None, help="modelo de Ollama (default: $LLM__MODEL)")
         p.add_argument("--judge", action="store_true", help="puntuar resúmenes con LLM-as-judge")
         p.add_argument("--verbose", action="store_true", help="progreso caso a caso")
         p.add_argument("--no-report", action="store_true")
@@ -175,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="eval + diff vs último run + reporte + persistencia")
     add_eval_args(p_run)
     p_run.add_argument("--no-save", action="store_true")
-    p_run.add_argument("--db", default=persistence.DB_PATH)
+    p_run.add_argument("--db", default=None)
     p_run.set_defaults(fn=cmd_run)
 
     p_cmp = sub.add_parser("compare-baseline", help="eval + diff vs baseline JSON (gate de CI)")
@@ -185,20 +245,30 @@ def main(argv: list[str] | None = None) -> int:
 
     p_exp = sub.add_parser("export-baseline", help="exporta el último run a JSON")
     p_exp.add_argument("--out", default="baselines/baseline.json")
-    p_exp.add_argument("--db", default=persistence.DB_PATH)
+    p_exp.add_argument("--db", default=None)
     p_exp.set_defaults(fn=cmd_export_baseline)
 
     p_hist = sub.add_parser("history", help="lista los runs guardados")
     p_hist.add_argument("--limit", type=int, default=20)
-    p_hist.add_argument("--db", default=persistence.DB_PATH)
+    p_hist.add_argument("--db", default=None)
     p_hist.set_defaults(fn=cmd_history)
 
     p_drift = sub.add_parser("drift", help="chequea la deriva lenta")
-    p_drift.add_argument("--db", default=persistence.DB_PATH)
+    p_drift.add_argument("--db", default=None)
     p_drift.set_defaults(fn=cmd_drift)
 
     args = parser.parse_args(argv)
-    exit_code: int = args.fn(args)
+    try:
+        # Read before any client exists, so .env shapes every client
+        settings = get_settings()
+    except ValidationError as error:
+        print(_describe_invalid_settings(error), file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        exit_code: int = args.fn(args, settings, transport)
+    except RegressionDetectorError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return EXIT_ERROR
     return exit_code
 
 

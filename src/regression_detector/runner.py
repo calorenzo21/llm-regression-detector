@@ -2,19 +2,17 @@ import uuid
 from datetime import UTC, datetime
 
 from .classifier import classify
-from .config import default_model
-from .config import judge_model as default_judge_model
+from .clients.llm import LLMClient
 from .judge import judge_summary
 from .metrics import accuracy, avg_latency_ms, avg_summary_score, total_tokens
 from .models import CaseResult, Category, Dataset, Difficulty, EvalRun, PromptConfig
 
 
-def runner(
+async def runner(
     prompt_config: PromptConfig,
     dataset: Dataset,
-    model: str | None = None,
-    judge: bool = False,
-    judge_model: str | None = None,
+    llm: LLMClient,
+    judge: LLMClient | None = None,
     verbose: bool = False,
 ) -> EvalRun:
     """Corre el clasificador sobre el golden dataset completo y devuelve un EvalRun.
@@ -23,21 +21,20 @@ def runner(
     devuelve; persistirlo es decisión del llamador (atomicidad: un run existe
     completo o no existe).
     """
-    model = model or default_model()
-    judge_model = judge_model or default_judge_model()
     run_id = uuid.uuid4()
     result_cases: list[CaseResult] = []
 
     for i, c in enumerate(dataset.cases, start=1):
-        resp, stats = classify(c.email, prompt_config, model)
+        classified = await classify(llm, c.email, prompt_config)
+        resp, stats = classified.output, classified.stats
 
         summary_score = None
-        if judge:
-            verdict, _ = judge_summary(
+        if judge is not None:
+            verdict = await judge_summary(
+                judge,
                 email=c.email,
                 reference_summary=c.expected_summary,
                 predicted_summary=resp.summary,
-                model=judge_model,
             )
             summary_score = verdict.score if verdict else None
 
@@ -64,11 +61,11 @@ def runner(
     return EvalRun(
         id=run_id,
         timestamp=datetime.now(UTC),
-        model=model,
+        model=llm.model,
         prompt_version=prompt_config.version,
         prompt_hash=prompt_config.hash,
         dataset_version=dataset.hash,
-        judge_model=judge_model if judge else None,
+        judge_model=judge.model if judge is not None else None,
         result_cases=result_cases,
     )
 
