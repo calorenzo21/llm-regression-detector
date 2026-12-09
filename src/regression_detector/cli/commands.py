@@ -54,27 +54,27 @@ def _conclude_gate(summary: GateSummary, settings: Settings) -> int:
 
 
 def cmd_run(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
-    async def gate() -> GateSummary:
+    async def run_gate() -> GateSummary:
         async with make_gate(settings, model=args.model, judge=args.judge, transport=transport) as gate:
             return await gate.against_last_stored_run(
                 _db_path(args, settings), _gate_request(args), _observer(args), save=not args.no_save
             )
 
-    return _conclude_gate(asyncio.run(gate()), settings)
+    return _conclude_gate(asyncio.run(run_gate()), settings)
 
 
 def cmd_compare_baseline(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
-    async def gate() -> GateSummary:
+    async def run_gate() -> GateSummary:
         async with make_gate(settings, model=args.model, judge=args.judge, transport=transport) as gate:
             return await gate.against_baseline_file(args.baseline, _gate_request(args), _observer(args))
 
-    return _conclude_gate(asyncio.run(gate()), settings)
+    return _conclude_gate(asyncio.run(run_gate()), settings)
 
 
 def cmd_export_baseline(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
-    exported = services.export_last_run(_db_path(args, settings), Path(args.out))
-    output.print_exported_baseline(exported)
-    return 0 if exported is not None else 1
+    written = services.write_last_run_as_baseline(_db_path(args, settings), Path(args.out))
+    output.print_written_baseline(written)
+    return 0 if written is not None else 1
 
 
 def cmd_history(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:

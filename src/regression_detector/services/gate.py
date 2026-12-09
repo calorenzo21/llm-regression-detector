@@ -39,8 +39,8 @@ class GateObserver(Protocol):
 
     def case_evaluated(self, progress: CaseProgress) -> None: ...
 
-    def candidate_run_compared(self, outcome: GateOutcome) -> None:
-        """Called once the Candidate run is compared, before any alert is sent or the Run is stored."""
+    def outcome_ready(self, outcome: GateOutcome) -> None:
+        """Called once the outcome is known, before any alert is sent or the Run is stored."""
 
 
 @dataclass(frozen=True)
@@ -83,7 +83,13 @@ class Gate:
         observer: GateObserver,
         save: bool = True,
     ) -> GateSummary:
-        """Gate against the latest Run in the Run history at `db_path`, then store the Candidate run if `save`."""
+        """Gate against the latest Run in the Run history at `db_path`, then store the Candidate run if `save`.
+
+        This contradicts ADR-0002 and the glossary: Run history is never meant
+        for gating, and the latest stored Run is no approved Baseline. It keeps
+        the `run` command's behaviour until the gate moves to committed
+        Baselines in M2.
+        """
         history = run_history.connect(db_path)
         baseline = run_history.get_last_run(history)
         outcome = await self._evaluate_and_compare(request, baseline, history=history, observer=observer)
@@ -142,7 +148,7 @@ class Gate:
             drift=drift,
             report_path=report_path,
         )
-        observer.candidate_run_compared(outcome)
+        observer.outcome_ready(outcome)
         return outcome
 
     async def _alert(self, outcome: GateOutcome, request: GateRequest) -> AlertResult | None:

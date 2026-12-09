@@ -38,11 +38,11 @@ async def evaluate_variant(
     judge: LLMClient | None = None,
     on_case: Callable[[CaseProgress], None] | None = None,
 ) -> EvalRun:
-    """Corre el clasificador sobre el golden dataset completo y devuelve un EvalRun.
+    """Run the classifier over the whole Golden dataset and return the Run.
 
-    Puro respecto al almacenamiento: construye el run entero en memoria y lo
-    devuelve; persistirlo es decisión del llamador (atomicidad: un run existe
-    completo o no existe). `on_case` se llama tras puntuar cada caso.
+    The Run is built entirely in memory and storing it is the caller's
+    decision, so a Run exists complete or not at all. `on_case` is called
+    after each case is scored.
     """
     run_id = uuid.uuid4()
     result_cases: list[CaseResult] = []

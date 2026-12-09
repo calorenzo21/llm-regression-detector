@@ -5,12 +5,12 @@ from ..services import (
     Comparison,
     DriftCheck,
     EvaluationStart,
-    ExportedBaseline,
     GateOutcome,
     GateStatus,
     GateSummary,
     RunMetrics,
     RunSummary,
+    WrittenBaseline,
 )
 
 _STATUS_TEXT = {
@@ -40,7 +40,7 @@ class ConsoleObserver:
             marca = "✓" if progress.success else "✗"
             print(f"  [{progress.index:>2}/{progress.total}] {progress.case_id:<15} {marca}", flush=True)
 
-    def candidate_run_compared(self, outcome: GateOutcome) -> None:
+    def outcome_ready(self, outcome: GateOutcome) -> None:
         print()
         _print_metrics(outcome.metrics)
 
@@ -83,11 +83,11 @@ def print_gate_conclusion(summary: GateSummary, slack_configured: bool) -> None:
         print("💾 Run guardado.")
 
 
-def print_exported_baseline(exported: ExportedBaseline | None) -> None:
-    if exported is None:
+def print_written_baseline(written: WrittenBaseline | None) -> None:
+    if written is None:
         print("No hay runs guardados que exportar.")
         return
-    print(f"Baseline exportado: {exported.path} (run {str(exported.run_id)[:8]}, accuracy {exported.accuracy:.2%})")
+    print(f"Baseline exportado: {written.path} (run {str(written.run_id)[:8]}, accuracy {written.accuracy:.2%})")
 
 
 def print_history(runs: list[RunSummary]) -> None:
@@ -132,15 +132,15 @@ def _print_metrics(metrics: RunMetrics) -> None:
 
 
 def _print_diff(comparison: Comparison) -> None:
-    previous, current, diff = comparison.baseline, comparison.candidate, comparison.diff
+    baseline, candidate, diff = comparison.baseline, comparison.candidate, comparison.diff
 
     print("=" * 62)
-    print(f"  modelo:  {previous.model}  →  {current.model}")
+    print(f"  modelo:  {baseline.model}  →  {candidate.model}")
     print(
-        f"  prompt:  v{previous.prompt_version} ({previous.prompt_hash[:12]})  →  "
-        f"v{current.prompt_version} ({current.prompt_hash[:12]})"
+        f"  prompt:  v{baseline.prompt_version} ({baseline.prompt_hash[:12]})  →  "
+        f"v{candidate.prompt_version} ({candidate.prompt_hash[:12]})"
     )
-    print(f"  dataset: {current.dataset_version[:12]}  (idéntico)")
+    print(f"  dataset: {candidate.dataset_version[:12]}  (idéntico)")
     print("=" * 62)
 
     icono = "📉" if diff.global_delta < 0 else "📈" if diff.global_delta > 0 else "➡️"

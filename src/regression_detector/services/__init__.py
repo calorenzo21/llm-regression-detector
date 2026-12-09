@@ -6,17 +6,17 @@ names are re-exported here, so the CLI never imports the domain itself.
 
 from ..domain.models import GateStatus, RunSummary
 from .gate import Gate, GateObserver, GateRequest
-from .history import check_drift, export_last_run, list_runs
+from .history import check_drift, list_runs, write_last_run_as_baseline
 from .summaries import (
     AlertResult,
     CaseProgress,
     Comparison,
     DriftCheck,
     EvaluationStart,
-    ExportedBaseline,
     GateOutcome,
     GateSummary,
     RunMetrics,
+    WrittenBaseline,
 )
 
 __all__ = [
@@ -25,7 +25,6 @@ __all__ = [
     "Comparison",
     "DriftCheck",
     "EvaluationStart",
-    "ExportedBaseline",
     "Gate",
     "GateObserver",
     "GateOutcome",
@@ -34,7 +33,8 @@ __all__ = [
     "GateSummary",
     "RunMetrics",
     "RunSummary",
+    "WrittenBaseline",
     "check_drift",
-    "export_last_run",
     "list_runs",
+    "write_last_run_as_baseline",
 ]

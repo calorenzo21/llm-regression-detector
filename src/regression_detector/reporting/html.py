@@ -1,4 +1,4 @@
-"""Reporte HTML autocontenido de un diff entre runs."""
+"""The self-contained HTML report of a Candidate run against its Baseline."""
 
 from datetime import UTC, datetime
 from html import escape

@@ -36,7 +36,7 @@ def test_run_blocks_a_critical_drop_from_the_last_stored_run(suite, ollama, run_
     assert second.exit_code == 2
 
 
-def test_an_exported_run_is_a_baseline_compare_baseline_accepts(suite, ollama, run_cli, compare):
+def test_compare_baseline_accepts_the_baseline_file_export_baseline_writes(suite, ollama, run_cli, compare):
     _classify_every_case(suite, ollama)
     _run(run_cli, suite)
 

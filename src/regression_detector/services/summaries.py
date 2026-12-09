@@ -125,8 +125,8 @@ class GateSummary:
 
 
 @dataclass(frozen=True)
-class ExportedBaseline:
-    """The stored Run written out as a Baseline file."""
+class WrittenBaseline:
+    """The latest stored Run, written to `path` as a Baseline file."""
 
     path: Path
     run_id: UUID
