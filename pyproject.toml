@@ -4,11 +4,14 @@ version = "0.1.0"
 description = "Model Regression Detection System — CI/CD para comportamiento de LLMs"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.3",
+    "sqlalchemy>=2.1.10",
 ]
 
 [project.scripts]
@@ -28,6 +31,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
     "ruff>=0.17.6",
+    "testcontainers[postgres]>=4.15.0",
     "types-pyyaml>=6.0.12.20261206",
 ]
 
@@ -40,6 +44,11 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "ASYNC", "PT", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S603", "S607"]
+
+[tool.pytest.ini_options]
+markers = [
+    "postgres: runs against Postgres in a Docker container. Skipped without Docker, except in CI, where it fails instead.",
+]
 
 [tool.mypy]
 python_version = "3.12"
@@ -64,7 +73,7 @@ layers = [
     "regression_detector.composition",
     "regression_detector.services",
     "regression_detector.reporting | regression_detector.clients | regression_detector.repositories",
-    "regression_detector.domain | regression_detector.config | regression_detector.exceptions",
+    "regression_detector.domain | regression_detector.config | regression_detector.exceptions | regression_detector.db",
 ]
 
 [[tool.importlinter.contracts]]
@@ -97,6 +106,7 @@ type = "forbidden"
 source_modules = ["regression_detector.cli"]
 forbidden_modules = [
     "regression_detector.clients",
+    "regression_detector.db",
     "regression_detector.domain",
     "regression_detector.reporting",
     "regression_detector.repositories",
@@ -121,3 +131,16 @@ name = "Reporting renders from the domain alone"
 type = "forbidden"
 source_modules = ["regression_detector.reporting"]
 forbidden_modules = ["regression_detector.exceptions"]
+
+[[tool.importlinter.contracts]]
+name = "Only repositories reach the database"
+type = "forbidden"
+source_modules = [
+    "regression_detector.cli",
+    "regression_detector.clients",
+    "regression_detector.reporting",
+    "regression_detector.services",
+]
+forbidden_modules = ["regression_detector.db", "alembic", "sqlalchemy"]
+# Services use the repositories, which use the database
+allow_indirect_imports = true

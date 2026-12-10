@@ -62,3 +62,12 @@ def test_a_renamed_variable_still_in_dotenv_draws_a_warning_naming_its_new_name(
 
     assert result.exit_code == 0
     assert "OLLAMA_MODEL is no longer read: set LLM__MODEL instead" in result.stderr
+
+
+def test_a_db_url_that_is_neither_sqlite_nor_postgres_is_rejected(run_cli, monkeypatch):
+    monkeypatch.setenv("DB__URL", "mysql://detector@db.test/history")
+
+    result = run_cli("history")
+
+    assert result.exit_code == 1
+    assert "DB__URL" in result.stderr

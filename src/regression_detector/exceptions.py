@@ -27,3 +27,11 @@ class LLMTransportError(InfrastructureError):
 
 class NotificationError(InfrastructureError):
     """An alert could not be delivered."""
+
+
+class RunHistoryError(InfrastructureError):
+    """Run history's database could not be reached, or failed a query."""
+
+
+class RunHistoryNotMigratedError(RunHistoryError):
+    """Run history's database is not at the latest migration, so its tables may not be the ones the code expects."""

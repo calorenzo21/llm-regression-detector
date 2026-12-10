@@ -2,6 +2,7 @@
 # el contenedor habla con un Ollama externo vía LLM__OLLAMA_HOST (12-factor).
 #
 #   docker build -t regression-detector .
+#   docker run --rm -v "$PWD/results:/app/results" regression-detector db upgrade
 #   docker run --rm \
 #     -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
 #     -e LLM__MODEL=qwen2.5:7b \
@@ -22,6 +23,7 @@ RUN uv sync --frozen --no-install-project --no-dev
 
 # Ahora el código y los artefactos versionados
 COPY src/ src/
+COPY migrations/ migrations/
 COPY prompts/ prompts/
 COPY data/ data/
 COPY baselines/ baselines/

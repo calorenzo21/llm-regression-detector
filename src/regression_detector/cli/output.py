@@ -83,6 +83,10 @@ def print_gate_conclusion(summary: GateSummary, slack_configured: bool) -> None:
         print("💾 Run guardado.")
 
 
+def print_upgraded(revision: str) -> None:
+    print(f"Run history is at the latest migration, {revision}.")
+
+
 def print_written_baseline(written: WrittenBaseline | None) -> None:
     if written is None:
         print("No hay runs guardados que exportar.")

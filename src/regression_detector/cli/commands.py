@@ -6,12 +6,14 @@ Comandos:
   drift             evalúa la deriva lenta (media móvil)
   export-baseline   exporta el último run a JSON (para comparar en CI sin BD)
   compare-baseline  corre un eval y lo compara contra un baseline JSON (gate de CI)
+  db upgrade        aplica las migraciones pendientes al historial de runs
 
 Códigos de salida de run/compare-baseline: 0 = ok/warning, 2 = crítico (bloquea el merge).
 """
 
 import argparse
 import asyncio
+import shlex
 import sys
 from pathlib import Path
 
@@ -20,19 +22,15 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from .. import services
-from ..composition import make_drift_config, make_gate
+from ..composition import make_drift_config, make_gate, make_run_history
 from ..config import Settings, get_settings, renamed_variables_in_use
-from ..exceptions import ConfigurationError, RegressionDetectorError
+from ..exceptions import ConfigurationError, RegressionDetectorError, RunHistoryNotMigratedError
 from ..services import GateRequest, GateStatus, GateSummary
 from . import output
 
 DEFAULT_DATASET = "data/golden_dataset.jsonl"
 EXIT_ERROR = 1
 EXIT_CRITICAL = 2
-
-
-def _db_path(args: argparse.Namespace, settings: Settings) -> str:
-    return str(args.db or settings.db.sqlite_path)
 
 
 def _gate_request(args: argparse.Namespace) -> GateRequest:
@@ -56,9 +54,8 @@ def _conclude_gate(summary: GateSummary, settings: Settings) -> int:
 def cmd_run(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
     async def run_gate() -> GateSummary:
         async with make_gate(settings, model=args.model, judge=args.judge, transport=transport) as gate:
-            return await gate.against_last_stored_run(
-                _db_path(args, settings), _gate_request(args), _observer(args), save=not args.no_save
-            )
+            with make_run_history(settings, args.db) as history:
+                return await gate.against_last_stored_run(history, _gate_request(args), _observer(args), save=not args.no_save)
 
     return _conclude_gate(asyncio.run(run_gate()), settings)
 
@@ -72,20 +69,37 @@ def cmd_compare_baseline(args: argparse.Namespace, settings: Settings, transport
 
 
 def cmd_export_baseline(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
-    written = services.write_last_run_as_baseline(_db_path(args, settings), Path(args.out))
+    with make_run_history(settings, args.db) as history:
+        written = services.write_last_run_as_baseline(history, Path(args.out))
     output.print_written_baseline(written)
     return 0 if written is not None else 1
 
 
 def cmd_history(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
-    output.print_history(services.list_runs(_db_path(args, settings), limit=args.limit))
+    with make_run_history(settings, args.db) as history:
+        runs = services.list_runs(history, limit=args.limit)
+    output.print_history(runs)
     return 0
 
 
 def cmd_drift(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
-    check = services.check_drift(_db_path(args, settings), make_drift_config(settings))
+    with make_run_history(settings, args.db) as history:
+        check = services.check_drift(history, make_drift_config(settings))
     output.print_drift(check)
     return 1 if check.detected else 0
+
+
+def cmd_db_upgrade(args: argparse.Namespace, settings: Settings, transport: httpx.AsyncBaseTransport | None) -> int:
+    with make_run_history(settings, args.db) as history:
+        revision = services.upgrade_run_history(history)
+    output.print_upgraded(revision)
+    return 0
+
+
+def _upgrade_command(args: argparse.Namespace) -> str:
+    """The command that migrates the Run history `args` points at."""
+    path = getattr(args, "db", None)
+    return "regression-detector db upgrade" + (f" --db {shlex.quote(path)}" if path is not None else "")
 
 
 def _load_settings() -> Settings:
@@ -147,11 +161,20 @@ def main(argv: list[str] | None = None, transport: httpx.AsyncBaseTransport | No
     p_drift.add_argument("--db", default=None)
     p_drift.set_defaults(fn=cmd_drift)
 
+    p_db = sub.add_parser("db", help="mantiene la base de datos del historial de runs")
+    db_sub = p_db.add_subparsers(dest="db_command", required=True)
+    p_upgrade = db_sub.add_parser("upgrade", help="aplica las migraciones pendientes")
+    p_upgrade.add_argument("--db", default=None, help="ruta de un archivo SQLite (default: $DB__URL)")
+    p_upgrade.set_defaults(fn=cmd_db_upgrade)
+
     args = parser.parse_args(argv)
     try:
         # Read before any client exists, so .env shapes every client
         settings = _load_settings()
         exit_code: int = args.fn(args, settings, transport)
+    except RunHistoryNotMigratedError as error:
+        print(f"Error: {error} Apply the migrations with `{_upgrade_command(args)}`.", file=sys.stderr)
+        return EXIT_ERROR
     except RegressionDetectorError as error:
         print(f"Error: {error}", file=sys.stderr)
         return EXIT_ERROR

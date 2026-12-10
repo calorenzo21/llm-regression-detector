@@ -26,11 +26,19 @@ Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con 
 make setup                                                     # dependencias en Python 3.12 + git hooks
 make help                                                      # lint, format, typecheck, test
 make test                                                      # lógica pura + CLI end-to-end contra un Ollama falso
+uv run regression-detector db upgrade                          # crea o migra el historial de runs
 uv run regression-detector run --prompt prompts/classifier_v1.yaml --judge
 uv run regression-detector history                             # runs guardados
 ```
 
-Comandos: `run` · `history` · `drift` · `export-baseline` · `compare-baseline` (gate de CI).
+Comandos: `run` · `history` · `drift` · `export-baseline` · `compare-baseline` (gate de CI) · `db upgrade`.
+
+El historial de runs vive en SQLite por defecto (`results/eval.db`); con
+`DB__URL=postgresql+psycopg://usuario:clave@host:5432/base` pasa a Postgres sin tocar
+código. `run`, `history`, `drift` y `export-baseline` se niegan a usar una base sin
+migrar y nombran `db upgrade`. Los tests de Postgres levantan un contenedor con
+testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
+exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
 Códigos de salida: `0` ok/warning · `2` crítico (bloquea merge).
 
 ## Cómo añadir casos al golden dataset
@@ -64,14 +72,15 @@ resolución de la métrica.
 - **Prompts en YAML versionados por hash + versión declarada.** El campo `version` es
   legible pero se puede olvidar (nos pasó: cambiamos el prompt y el sistema reportó
   "v1 → v1"). El hash no puede mentir; la CLI avisa si detecta la inconsistencia.
-- **Golden dataset en JSONL (git) / resultados en SQLite (gitignored).** Lo escrito a
-  mano se revisa en PRs y quiere diffs limpios; lo generado se consulta y compara.
+- **Golden dataset en JSONL (git) / resultados en una base SQL (SQLite gitignored o
+  Postgres).** Lo escrito a mano se revisa en PRs y quiere diffs limpios; lo generado
+  se consulta y compara. El esquema evoluciona con migraciones de Alembic.
   El accuracy nunca se almacena: se deriva de los resultados (una sola fuente de verdad).
 - **`temperature=0` + verificación de reproducibilidad.** Tres runs idénticos → suelo de
   ruido cero en local; cualquier delta es señal. (Las APIs cloud no garantizan esto:
   ahí habría que medir la varianza antes de fijar umbrales.)
 - **Runner puro / persistencia aparte.** Un run se guarda completo en una transacción o
-  no se guarda (`with conn:`): sin runs a medias que envenenen el diff. Testeable sin BD.
+  no se guarda (una sesión por operación): sin runs a medias que envenenen el diff. Testeable sin BD.
 - **Una sola interfaz para el LLM (`LLMClient` en `clients/llm/`).** Clasificador y judge
   comparten mecánica (schema de salida, métricas de llamada); cambiar de proveedor es un
   adaptador nuevo. Todos los clientes se construyen en `composition.py` a partir de la
@@ -89,7 +98,8 @@ src/regression_detector/
 ├── domain/          reglas del gate, sin I/O: modelos, métricas, diff, política de Gate status
 ├── services/        casos de uso: evaluar una Variant, gatear un Candidate run, historial y drift
 ├── clients/         llm/ (LLMClient + adaptador Ollama) y notifiers/ (Slack, consola)
-├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLite)
+├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLAlchemy)
+├── db/              engine, tablas ORM y aplicación de las migraciones (en migrations/, fuera del paquete)
 ├── reporting/       reporte HTML y texto de la alerta
 ├── cli/             comandos: parsean, llaman a un caso de uso y eligen el código de salida
 ├── composition.py   composition root: settings -> clientes y casos de uso (make_*)
