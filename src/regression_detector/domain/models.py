@@ -150,7 +150,9 @@ class RunDiff(BaseModel):
     summary_score_delta: float | None = None
 
 
-class RunStatus(StrEnum):
+class GateStatus(StrEnum):
+    """The outcome of comparing a Candidate run with its Baseline. A Run alone has none."""
+
     OK = "ok"
     WARNING = "warning"
     CRITICAL = "critical"
@@ -160,11 +162,11 @@ class RunStatus(StrEnum):
 
 
 # ========== RUN SUMMARY ================
-class RunSummary(TypedDict):
-    """One row of persistence.get_run_summaries: a run without its cases."""
+class RunSummary(BaseModel):
+    """A stored Run without its cases, as Run history lists it."""
 
-    id: str
-    timestamp: str
+    id: UUID
+    timestamp: datetime
     model: str
     prompt_version: int
     prompt_hash: str

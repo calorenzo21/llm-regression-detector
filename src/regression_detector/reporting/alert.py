@@ -1,23 +1,22 @@
 """The alert for a gate result. A Notifier from clients/notifiers delivers it."""
 
-from .models import EvalRun, RunDiff, RunStatus
+from ..domain.metrics import accuracy
+from ..domain.models import EvalRun, GateStatus, RunDiff
 
 _STATUS_META = {
-    RunStatus.OK: ("✅", "Sin regresiones"),
-    RunStatus.WARNING: ("⚠️", "Regresión detectada — revisar antes de mergear"),
-    RunStatus.CRITICAL: ("🚨", "REGRESIÓN CRÍTICA — merge bloqueado"),
+    GateStatus.OK: ("✅", "Sin regresiones"),
+    GateStatus.WARNING: ("⚠️", "Regresión detectada — revisar antes de mergear"),
+    GateStatus.CRITICAL: ("🚨", "REGRESIÓN CRÍTICA — merge bloqueado"),
 }
 
 
 def build_alert_lines(
-    status: RunStatus,
+    status: GateStatus,
     diff: RunDiff,
     previous: EvalRun,
     current: EvalRun,
     report_path: str | None = None,
 ) -> list[str]:
-    from .metrics import accuracy  # import local para evitar ciclo en tiempo de carga
-
     emoji, headline = _STATUS_META[status]
     acc_prev = accuracy(previous.result_cases)
     acc_curr = accuracy(current.result_cases)

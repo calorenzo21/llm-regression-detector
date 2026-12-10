@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from regression_detector.models import CaseResult, Category, Difficulty, EvalRun
+from regression_detector.domain.models import CaseResult, Category, Difficulty, EvalRun
 
 
 def make_case(

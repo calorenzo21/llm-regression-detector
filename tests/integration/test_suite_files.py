@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from regression_detector.loader import file_hash, load_dataset, load_prompt
+from regression_detector.repositories.suite_files import file_hash, load_dataset, load_prompt
 
 PROMPT_YAML = """\
 version: 1

@@ -1,5 +1,5 @@
-from regression_detector.diff import diff_runs
-from regression_detector.models import Category
+from regression_detector.domain.diff import diff_runs
+from regression_detector.domain.models import Category
 
 B, T, A, G = Category.BILLING, Category.TECHNICAL, Category.ACCOUNT, Category.GENERAL
 

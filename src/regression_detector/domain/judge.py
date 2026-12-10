@@ -8,9 +8,7 @@ Sesgo conocido: por defecto el judge es el mismo modelo que clasifica
 (self-preference). Mitigación disponible vía JUDGE__MODEL en el entorno.
 """
 
-from .clients.llm import LLMClient
-from .exceptions import InvalidOutputError
-from .models import JudgeVerdict, Messages
+from .models import Messages
 
 RUBRIC = """Eres un evaluador estricto de resúmenes de emails de soporte al cliente.
 
@@ -29,14 +27,9 @@ Reglas:
 - Sé conciso en el razonamiento (una frase)."""
 
 
-async def judge_summary(
-    llm: LLMClient,
-    email: str,
-    reference_summary: str,
-    predicted_summary: str,
-) -> JudgeVerdict | None:
-    """The Judge's verdict, or None when its answer does not parse into one."""
-    messages: list[Messages] = [
+def verdict_messages(email: str, reference_summary: str, predicted_summary: str) -> list[Messages]:
+    """The conversation that asks the Judge for a JudgeVerdict on `predicted_summary`."""
+    return [
         Messages(role="system", content=RUBRIC),
         Messages(
             role="user",
@@ -45,9 +38,3 @@ async def judge_summary(
             ),
         ),
     ]
-    try:
-        response = await llm.complete(messages, JudgeVerdict)
-    except InvalidOutputError:
-        # A capricious Judge must not sink a whole Run: the case stays unscored
-        return None
-    return response.output

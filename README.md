@@ -86,22 +86,19 @@ resolución de la métrica.
 
 ```
 src/regression_detector/
-├── models.py        contratos Pydantic de todo el dominio
-├── config.py        settings tipados (entorno + .env) + política de severidad (classify_status)
-├── exceptions.py    raíz única de excepciones del proyecto
-├── composition.py   construye los clientes a partir de los settings (make_*)
+├── domain/          reglas del gate, sin I/O: modelos, métricas, diff, política de Gate status
+├── services/        casos de uso: evaluar una Variant, gatear un Candidate run, historial y drift
 ├── clients/         llm/ (LLMClient + adaptador Ollama) y notifiers/ (Slack, consola)
-├── loader.py        YAML/JSONL -> objetos validados + hash de contenido
-├── classifier.py    el feature bajo test
-├── judge.py         LLM-as-judge del resumen (rúbrica 1-5)
-├── runner.py        corre el dataset completo -> EvalRun
-├── metrics.py       accuracy/latencia/tokens/drift (lógica pura)
-├── diff.py          comparación caso a caso entre runs
-├── persistence.py   SQLite: runs + case_results (FK, transacciones)
-├── report.py        diff en consola + reporte HTML autocontenido
-├── alerts.py        contenido de la alerta; la entrega es de clients/notifiers
-└── cli.py           orquestación: run/history/drift/export/compare
+├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLite)
+├── reporting/       reporte HTML y texto de la alerta
+├── cli/             comandos: parsean, llaman a un caso de uso y eligen el código de salida
+├── composition.py   composition root: settings -> clientes y casos de uso (make_*)
+├── config.py        settings tipados (entorno + .env)
+└── exceptions.py    raíz única de excepciones del proyecto
 ```
+
+Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
+`pyproject.toml`; `make lint` y CI fallan si una capa importa en la dirección equivocada.
 
 ## CI/CD
 

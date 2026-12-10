@@ -1,8 +1,8 @@
 import uuid
 
 from conftest import make_case
-from regression_detector.metrics import accuracy, avg_summary_score, detect_drift
-from regression_detector.models import Category, Difficulty
+from regression_detector.domain.metrics import accuracy, avg_summary_score, detect_drift
+from regression_detector.domain.models import Category, Difficulty
 
 RID = uuid.uuid4()
 

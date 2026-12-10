@@ -1,4 +1,4 @@
-"""Settings, read once from the environment and .env, and the gate's threshold policy.
+"""Settings, read once from the environment and .env.
 
 This module is the only code that reads the environment. The CLI builds
 `Settings` through `get_settings()` and hands each value to the code that
@@ -6,15 +6,12 @@ needs it, so every other module stays testable without touching os.environ.
 """
 
 import os
-from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
 from dotenv import dotenv_values
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from .models import RunDiff, RunStatus
 
 ENV_FILE = ".env"
 
@@ -120,18 +117,6 @@ class Settings(BaseSettings):
     def _empty_means_default(cls, data: Any) -> Any:
         return _drop_empty(data)
 
-    @property
-    def thresholds(self) -> "Thresholds":
-        return Thresholds(
-            warning=self.warning_threshold,
-            critical=self.critical_threshold,
-            category_critical=self.category_critical_threshold,
-        )
-
-    @property
-    def drift(self) -> "DriftConfig":
-        return DriftConfig(window=self.drift_window, threshold=self.drift_threshold)
-
 
 @cache
 def get_settings() -> Settings:
@@ -148,43 +133,3 @@ def renamed_variables_in_use() -> dict[str, str]:
     values = {**dotenv_values(ENV_FILE), **os.environ}
     present = {name.upper() for name, value in values.items() if value}
     return {old: new for old, new in RENAMED_VARIABLES.items() if old in present}
-
-
-@dataclass(frozen=True)
-class Thresholds:
-    # Deltas as fractions (0.03 = 3 percentage points)
-    warning: float
-    critical: float
-    # A single category's drop that counts as a collapse even when overall accuracy rises
-    category_critical: float
-
-
-@dataclass(frozen=True)
-class DriftConfig:
-    window: int
-    threshold: float
-
-
-def classify_status(diff: RunDiff, thresholds: Thresholds) -> RunStatus:
-    """Política de severidad de un diff.
-
-    Reglas (en orden de prioridad):
-    1. CRITICAL si el delta global cae más que `critical`.
-    2. CRITICAL si UNA categoría cae más que `category_critical` — un delta
-       global positivo puede esconder el colapso de una categoría entera
-       (lección del demo A: +2.5 global con general en -40).
-    3. WARNING si el delta global cae más que `warning`.
-    4. WARNING si hay CUALQUIER regresión, aunque el neto sea positivo (churn).
-    5. OK en el resto.
-    """
-    t = thresholds
-
-    if diff.global_delta <= -t.critical:
-        return RunStatus.CRITICAL
-    if any(delta <= -t.category_critical for delta in diff.delta_per_category.values()):
-        return RunStatus.CRITICAL
-    if diff.global_delta <= -t.warning:
-        return RunStatus.WARNING
-    if diff.regressions_list:
-        return RunStatus.WARNING
-    return RunStatus.OK

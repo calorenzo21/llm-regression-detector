@@ -1,5 +1,5 @@
-from regression_detector.models import Category
-from regression_detector.persistence import (
+from regression_detector.domain.models import Category
+from regression_detector.repositories.run_history import (
     connect,
     get_last_run,
     get_number_runs,
@@ -43,7 +43,7 @@ def test_run_summaries_deriva_accuracy(factory):
     conn = connect(":memory:")
     save_run(factory({"c1": (B, B), "c2": (T, B), "c3": (T, T), "c4": (B, B)}), conn)
     resumen = get_run_summaries(conn)[0]
-    assert resumen["accuracy"] == 0.75
+    assert resumen.accuracy == 0.75
 
 
 def test_bd_vacia(factory):

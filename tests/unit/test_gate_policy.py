@@ -1,6 +1,6 @@
-from regression_detector.config import Thresholds, classify_status
-from regression_detector.diff import diff_runs
-from regression_detector.models import Category, RunStatus
+from regression_detector.domain.diff import diff_runs
+from regression_detector.domain.gate import Thresholds, classify_status
+from regression_detector.domain.models import Category, GateStatus
 
 B, T, A, G = Category.BILLING, Category.TECHNICAL, Category.ACCOUNT, Category.GENERAL
 THRESHOLDS = Thresholds(warning=0.03, critical=0.08, category_critical=0.25)
@@ -13,7 +13,7 @@ def _diez_casos_ok():
 def test_ok_sin_cambios(factory):
     outcomes = _diez_casos_ok()
     diff = diff_runs(factory(outcomes), factory(outcomes))
-    assert classify_status(diff, THRESHOLDS) is RunStatus.OK
+    assert classify_status(diff, THRESHOLDS) is GateStatus.OK
 
 
 def test_critical_por_caida_global(factory):
@@ -21,7 +21,7 @@ def test_critical_por_caida_global(factory):
     rotos = {f"c{i}": (B, A) for i in range(2)} | {f"c{i}": (B, B) for i in range(2, 10)}
     current = factory(rotos)  # 8/10 → -20 pts
     diff = diff_runs(previous, current)
-    assert classify_status(diff, THRESHOLDS) is RunStatus.CRITICAL
+    assert classify_status(diff, THRESHOLDS) is GateStatus.CRITICAL
 
 
 def test_warning_por_churn_aunque_el_neto_sea_positivo(factory):
@@ -57,7 +57,7 @@ def test_warning_por_churn_aunque_el_neto_sea_positivo(factory):
     )
     diff = diff_runs(previous, current)
     assert diff.global_delta > 0
-    assert classify_status(diff, THRESHOLDS) is RunStatus.WARNING
+    assert classify_status(diff, THRESHOLDS) is GateStatus.WARNING
 
 
 def test_critical_por_colapso_de_categoria_con_global_positivo(factory):
@@ -70,4 +70,4 @@ def test_critical_por_colapso_de_categoria_con_global_positivo(factory):
     )
     diff = diff_runs(previous, current)
     assert diff.global_delta > 0
-    assert classify_status(diff, THRESHOLDS) is RunStatus.CRITICAL
+    assert classify_status(diff, THRESHOLDS) is GateStatus.CRITICAL

@@ -1,60 +1,19 @@
-"""Presentación de resultados: diff en consola y reporte HTML autocontenido."""
+"""The self-contained HTML report of a Candidate run against its Baseline."""
 
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
-from .metrics import accuracy, avg_summary_score
-from .models import CaseDiff, Category, Dataset, Difficulty, EvalRun, RunDiff, RunStatus, RunSummary
+from ..domain.metrics import accuracy, avg_summary_score
+from ..domain.models import CaseDiff, Category, Dataset, Difficulty, EvalRun, GateStatus, RunDiff, RunSummary
 
 REPORTS_DIR = "reports"
 
 _BANNER = {
-    RunStatus.OK: ("✅ OK", "#1a7f37"),
-    RunStatus.WARNING: ("⚠️ WARNING", "#9a6700"),
-    RunStatus.CRITICAL: ("🚨 CRITICAL", "#cf222e"),
+    GateStatus.OK: ("✅ OK", "#1a7f37"),
+    GateStatus.WARNING: ("⚠️ WARNING", "#9a6700"),
+    GateStatus.CRITICAL: ("🚨 CRITICAL", "#cf222e"),
 }
-
-
-def print_diff(diff: RunDiff, previous: EvalRun, current: EvalRun, status: RunStatus) -> None:
-    acc_prev = accuracy(previous.result_cases)
-    acc_curr = accuracy(current.result_cases)
-
-    print("=" * 62)
-    print(f"  modelo:  {previous.model}  →  {current.model}")
-    print(
-        f"  prompt:  v{previous.prompt_version} ({previous.prompt_hash[:12]})  →  "
-        f"v{current.prompt_version} ({current.prompt_hash[:12]})"
-    )
-    print(f"  dataset: {current.dataset_version[:12]}  (idéntico)")
-    print("=" * 62)
-
-    icono = "📉" if diff.global_delta < 0 else "📈" if diff.global_delta > 0 else "➡️"
-    print(f"\n{icono} accuracy: {acc_prev:.2%} → {acc_curr:.2%}   (Δ {diff.global_delta * 100:+.2f} pts)")
-    if diff.summary_score_delta is not None:
-        print(f"⚖️  calidad del resumen (judge): Δ {diff.summary_score_delta:+.2f} sobre 5")
-
-    print(f"\n🔴 REGRESIONES ({len(diff.regressions_list)}):")
-    for cd in diff.regressions_list:
-        print(
-            f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✓  →  "
-            f"ahora: {cd.current.predicted_category} ✗   (esperado: {cd.current.expected_category})"
-        )
-    if not diff.regressions_list:
-        print("   (ninguna)")
-
-    print(f"\n🟢 MEJORAS ({len(diff.improvements_list)}):")
-    for cd in diff.improvements_list:
-        print(f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✗  →  ahora: {cd.current.predicted_category} ✓")
-    if not diff.improvements_list:
-        print("   (ninguna)")
-
-    print("\n📊 Por categoría:")
-    partes = [f"{cat} Δ{delta * 100:+.2f}" for cat, delta in diff.delta_per_category.items()]
-    print("   " + " · ".join(partes))
-
-    texto, _ = _BANNER[status]
-    print(f"\nESTADO: {texto}\n")
 
 
 def _case_rows(pairs: list[CaseDiff], dataset: Dataset | None, current: EvalRun) -> str:
@@ -104,11 +63,11 @@ def _trend_bars(summaries: list[RunSummary]) -> str:
         return "<p>(sin historial suficiente)</p>"
     bars = []
     for s in summaries:
-        acc = s["accuracy"] or 0
-        fecha = s["timestamp"][:16].replace("T", " ")
+        acc = s.accuracy or 0
+        fecha = f"{s.timestamp:%Y-%m-%d %H:%M}"
         bars.append(
             "<div class='bar-row'>"
-            f"<span class='bar-label'>{fecha} · v{s['prompt_version']} · {escape(s['model'])}</span>"
+            f"<span class='bar-label'>{fecha} · v{s.prompt_version} · {escape(s.model)}</span>"
             f"<div class='bar-track'><div class='bar' style='width:{acc * 100:.1f}%'></div></div>"
             f"<span class='bar-value'>{acc:.1%}</span></div>"
         )
@@ -119,7 +78,7 @@ def generate_html_report(
     previous: EvalRun,
     current: EvalRun,
     diff: RunDiff,
-    status: RunStatus,
+    status: GateStatus,
     trend: list[RunSummary],
     drift: tuple[bool, float | None] = (False, None),
     dataset: Dataset | None = None,

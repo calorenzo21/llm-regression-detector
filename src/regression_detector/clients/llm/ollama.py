@@ -7,8 +7,8 @@ from time import perf_counter
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from ...domain.models import CallStats, Messages
 from ...exceptions import InvalidOutputError, LLMTransportError
-from ...models import CallStats, Messages
 from .base import LLMClient, LLMResponse
 
 

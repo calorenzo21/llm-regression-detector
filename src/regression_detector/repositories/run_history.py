@@ -1,8 +1,9 @@
+"""Run history on SQLite: every stored Run with its case results."""
+
 import sqlite3
 from pathlib import Path
-from typing import cast
 
-from .models import EvalRun, RunSummary
+from ..domain.models import EvalRun, RunSummary
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -146,4 +147,16 @@ def get_run_summaries(conn: sqlite3.Connection, limit: int = 20) -> list[RunSumm
         """,
         (limit,),
     ).fetchall()
-    return [cast(RunSummary, dict(r)) for r in reversed(rows)]
+    return [RunSummary.model_validate(dict(r)) for r in reversed(rows)]
+
+
+def find_prompt_hash_conflict(conn: sqlite3.Connection, run: EvalRun) -> str | None:
+    """The content hash of a stored Run whose prompt has `run`'s version but other content, if any.
+
+    A prompt edited without bumping its version would otherwise look unchanged.
+    """
+    row = conn.execute(
+        "SELECT DISTINCT prompt_hash FROM runs WHERE prompt_version = ? AND prompt_hash != ?",
+        (run.prompt_version, run.prompt_hash),
+    ).fetchone()
+    return str(row[0]) if row else None
