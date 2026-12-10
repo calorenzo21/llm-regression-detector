@@ -27,6 +27,9 @@ jobs:
     timeout-minutes: 60
     env:
       LLM__MODEL: qwen2.5:7b
+      # One classification takes ~15 s on the runner's CPU; the default 120 s
+      # deadline per call leaves too little room for a slow runner.
+      LLM__TIMEOUT_SECONDS: "300"
       # Every uv command, including `uv run`, installs exactly what uv.lock
       # pins. Python 3.12 comes from .python-version.
       UV_FROZEN: "1"
@@ -41,12 +44,15 @@ jobs:
           path: ~/.ollama/models
           key: ollama-${{ env.LLM__MODEL }}
 
-      - name: Install and start Ollama
+      - name: Install Ollama and load the model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           ollama serve &
           sleep 5
           ollama pull "$LLM__MODEL"
+          # A request without a prompt loads the model into memory, so the
+          # first case's call doesn't also pay for loading 4.7 GB from disk
+          curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$LLM__MODEL\"}"
 
       - name: Compare a Run with the Baseline
         id: eval
