@@ -1,7 +1,8 @@
 """The project's error vocabulary, under a single root.
 
-Clients translate library errors (httpx, pydantic) into these, so callers
-handle one set of exceptions whatever provider or library sits underneath.
+Clients and repositories translate library errors (httpx, pydantic,
+SQLAlchemy) into these, so callers handle one set of exceptions whatever
+provider or library sits underneath.
 """
 
 

@@ -21,7 +21,7 @@ def list_runs(history: RunHistory, limit: int) -> list[RunSummary]:
 
 def write_last_run_as_baseline(history: RunHistory, out: Path) -> WrittenBaseline | None:
     """Write the latest stored Run to `out` as a Baseline file, or None when no Run is stored."""
-    run = history.last_run()
+    run = history.latest_run()
     if run is None:
         return None
     write_baseline(run, out)

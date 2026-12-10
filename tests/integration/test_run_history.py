@@ -28,22 +28,22 @@ def test_a_saved_run_reads_back_unchanged(history, factory):
 
     history.save(run)
 
-    assert history.last_run() == run
+    assert history.latest_run() == run
 
 
 def _at(run, day: int):
     return run.model_copy(update={"timestamp": datetime(2026, 1, day, tzinfo=UTC)})
 
 
-def test_the_last_run_is_the_latest_by_timestamp_not_the_last_saved(history, factory):
+def test_the_latest_run_goes_by_timestamp_not_by_the_order_of_saving(history, factory):
     history.save(_at(factory({"c1": (B, B)}, prompt_version=2), day=2))
     history.save(_at(factory({"c1": (B, B)}, prompt_version=1), day=1))
 
-    assert history.last_run().prompt_version == 2
+    assert history.latest_run().prompt_version == 2
 
 
-def test_an_empty_history_has_no_last_run_and_no_summaries(history):
-    assert history.last_run() is None
+def test_an_empty_history_has_no_latest_run_and_no_summaries(history):
+    assert history.latest_run() is None
     assert history.summaries(limit=20) == []
 
 
@@ -84,7 +84,7 @@ def test_a_prompt_whose_version_was_stored_with_other_content_conflicts(history,
 
 
 def test_a_database_without_migrations_is_refused_before_any_query(database_url, factory):
-    with RunHistory(database_url) as history, pytest.raises(RunHistoryNotMigratedError, match="0001"):
+    with RunHistory(database_url) as history, pytest.raises(RunHistoryNotMigratedError, match="not at the latest migration"):
         history.save(factory({"c1": (B, B)}))
 
 
@@ -94,7 +94,7 @@ def test_an_unreachable_database_fails_without_revealing_its_password():
         RunHistory("postgresql+psycopg://detector:s3cret@127.0.0.1:1/history") as history,
         pytest.raises(RunHistoryError, match=re.escape("detector:***@127.0.0.1:1/history")) as raised,
     ):
-        history.last_run()
+        history.latest_run()
 
     assert "s3cret" not in str(raised.value)
 
@@ -105,7 +105,7 @@ def test_closing_the_history_closes_its_connections(database_url, factory):
     with RunHistory(database_url) as history:
         history.upgrade()
         history.save(factory({"c1": (B, B)}))
-        history.last_run()
+        history.latest_run()
 
     observer = create_engine(database_url, poolclass=NullPool)
     with observer.connect() as connection:

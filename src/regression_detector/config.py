@@ -65,6 +65,10 @@ class JudgeSettings(_Group):
     timeout_seconds: float = Field(default=120, gt=0)
 
 
+# The URL schemes whose drivers are installed: SQLite's built-in one, and psycopg 3
+DB_SCHEMES = ("sqlite", "sqlite+pysqlite", "postgresql", "postgresql+psycopg")
+
+
 class DBSettings(_Group):
     """Run history: a SQLite file by default, or a Postgres database by changing only the URL."""
 
@@ -77,7 +81,7 @@ class DBSettings(_Group):
             url = make_url(value)
         except ArgumentError:
             url = None
-        if url is None or url.get_backend_name() not in ("sqlite", "postgresql") or not url.database:
+        if url is None or url.drivername not in DB_SCHEMES or not url.database:
             raise ValueError(
                 "must be a SQLite or Postgres URL, such as sqlite:///results/eval.db "
                 "or postgresql+psycopg://user:password@host:5432/database"

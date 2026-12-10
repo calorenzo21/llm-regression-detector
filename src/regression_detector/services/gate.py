@@ -89,7 +89,7 @@ class Gate:
         the `run` command's behaviour until the gate moves to committed
         Baselines in M2.
         """
-        baseline = history.last_run()
+        baseline = history.latest_run()
         outcome = await self._evaluate_and_compare(request, baseline, history=history, observer=observer)
         alert = await self._alert(outcome, request)
         if not save:

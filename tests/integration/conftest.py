@@ -20,9 +20,9 @@ def postgres_server() -> Iterator[str]:
     Without Docker the Postgres tests are skipped locally, and fail in CI,
     where they must always run.
     """
-    container = PostgresContainer(POSTGRES_IMAGE, driver="psycopg")
     try:
-        container.start()
+        # Both reach Docker: the constructor for its client, start() for the container
+        container = PostgresContainer(POSTGRES_IMAGE, driver="psycopg").start()
     except DockerException as error:
         if os.environ.get("CI"):
             raise
@@ -47,7 +47,7 @@ def database_url(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[str
         with admin.connect() as connection:
             connection.execute(text(f'CREATE DATABASE "{name}"'))
         yield make_url(server).set(database=name).render_as_string(hide_password=False)
-        # Without FORCE, the drop fails while the test left a connection open
+        # No FORCE: a connection the test left open makes the drop fail, and the test with it
         with admin.connect() as connection:
             connection.execute(text(f'DROP DATABASE "{name}"'))
     finally:

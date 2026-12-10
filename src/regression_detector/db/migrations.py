@@ -6,6 +6,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from alembic.util import CommandError
 from sqlalchemy import Connection, Engine, inspect
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
@@ -18,6 +19,15 @@ def latest_revision() -> str:
     if head is None:
         raise RuntimeError(f"No migrations in {MIGRATIONS}")
     return head
+
+
+def is_known(revision: str) -> bool:
+    """Whether `revision` is one of the migrations; one that isn't came from a newer version of the code."""
+    try:
+        return ScriptDirectory.from_config(_config()).get_revision(revision) is not None
+    except CommandError:
+        # Raised for a revision that none of the migrations has
+        return False
 
 
 def current_revision(engine: Engine) -> str | None:

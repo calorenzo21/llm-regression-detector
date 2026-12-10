@@ -48,6 +48,7 @@ class RunHistory:
     def upgrade(self) -> str:
         """Apply the migrations the database is missing, and return the latest revision."""
         with self._translated_errors():
+            self._refuse_a_newer_revision(migrations.current_revision(self._engine))
             revision = migrations.upgrade(self._engine)
         self._at_latest_migration = True
         return revision
@@ -57,7 +58,7 @@ class RunHistory:
         with self._session() as session:
             session.add(_to_row(run))
 
-    def last_run(self) -> EvalRun | None:
+    def latest_run(self) -> EvalRun | None:
         """The most recent stored Run, or None when none is stored."""
         with self._session() as session:
             row = session.scalars(
@@ -117,9 +118,18 @@ class RunHistory:
             return
         current, latest = migrations.current_revision(self._engine), migrations.latest_revision()
         if current != latest:
+            self._refuse_a_newer_revision(current)
             at = f"revision {current}" if current is not None else "no revision"
             raise RunHistoryNotMigratedError(f"Run history at {self._url} is at {at}, not at the latest migration, {latest}.")
         self._at_latest_migration = True
+
+    def _refuse_a_newer_revision(self, current: str | None) -> None:
+        """No upgrade helps a database at a revision this code lacks: only a newer version of the code can use it."""
+        if current is not None and not migrations.is_known(current):
+            raise RunHistoryError(
+                f"Run history at {self._url} is at revision {current}, which a newer version of the detector "
+                "migrated it to. Use that version, or another database."
+            )
 
     @contextmanager
     def _translated_errors(self) -> Iterator[None]:

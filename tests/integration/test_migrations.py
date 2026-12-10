@@ -2,16 +2,19 @@
 
 import sqlite3
 import uuid
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import inspect, text
+from sqlalchemy import Connection, inspect, text
 
 from regression_detector.db.engine import make_engine
 from regression_detector.db.tables import Base
 from regression_detector.domain.models import CaseResult, Category, Difficulty, EvalRun
+from regression_detector.exceptions import RunHistoryError, RunHistoryNotMigratedError
 from regression_detector.repositories.run_history import RunHistory
 
 # The schema the CLI created on every connect before migrations existed
@@ -51,19 +54,26 @@ def _migrated(url: str) -> None:
         history.upgrade()
 
 
+@contextmanager
+def _connection(url: str) -> Iterator[Connection]:
+    """A connection to the database at `url`, past the repository, committed on exit."""
+    engine = make_engine(url)
+    try:
+        with engine.begin() as connection:
+            yield connection
+    finally:
+        engine.dispose()
+
+
 def test_deleting_a_run_deletes_its_case_results(database_url, factory):
     run = factory({"c1": (Category.BILLING, Category.BILLING), "c2": (Category.GENERAL, Category.BILLING)})
     with RunHistory(database_url) as history:
         history.upgrade()
         history.save(run)
 
-    engine = make_engine(database_url)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("DELETE FROM runs WHERE id = :id"), {"id": str(run.id)})
-            orphans = connection.execute(text("SELECT COUNT(*) FROM case_results")).scalar_one()
-    finally:
-        engine.dispose()
+    with _connection(database_url) as connection:
+        connection.execute(text("DELETE FROM runs WHERE id = :id"), {"id": str(run.id)})
+        orphans = connection.execute(text("SELECT COUNT(*) FROM case_results")).scalar_one()
 
     assert orphans == 0
 
@@ -71,12 +81,8 @@ def test_deleting_a_run_deletes_its_case_results(database_url, factory):
 def test_the_migrations_create_the_tables_the_orm_declares(database_url):
     _migrated(database_url)
 
-    engine = make_engine(database_url)
-    try:
-        with engine.connect() as connection:
-            differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
-    finally:
-        engine.dispose()
+    with _connection(database_url) as connection:
+        differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
 
     assert differences == []
 
@@ -88,9 +94,8 @@ def _shape(url: str) -> dict[str, object]:
     INTEGER, and SQLite stores both as 0 or 1. A primary key column counts as
     not null, which SQLite only enforces when told to.
     """
-    engine = make_engine(url)
-    try:
-        schema = inspect(engine)
+    with _connection(url) as connection:
+        schema = inspect(connection)
         shape: dict[str, object] = {}
         for table in ("runs", "case_results"):
             key = schema.get_pk_constraint(table)["constrained_columns"]
@@ -103,8 +108,6 @@ def _shape(url: str) -> dict[str, object]:
                 ],
             )
         return shape
-    finally:
-        engine.dispose()
 
 
 def test_the_initial_migration_creates_the_legacy_schema(tmp_path):
@@ -134,7 +137,7 @@ def test_upgrade_adopts_a_history_created_before_migrations_and_keeps_its_runs(t
 
     with RunHistory(f"sqlite:///{path}") as history:
         history.upgrade()
-        stored = history.last_run()
+        stored = history.latest_run()
 
     assert stored == EvalRun(
         id=run_id,
@@ -170,8 +173,22 @@ def test_upgrading_an_upgraded_history_changes_nothing(database_url, factory):
         history.save(run)
 
     with RunHistory(database_url) as history:
-        revision = history.upgrade()
-        stored = history.last_run()
+        history.upgrade()
+        stored = history.latest_run()
 
-    assert revision == "0001"
     assert stored == run
+
+
+def test_a_database_a_newer_version_migrated_is_refused_without_advising_an_upgrade(database_url):
+    _migrated(database_url)
+    with _connection(database_url) as connection:
+        connection.execute(text("UPDATE alembic_version SET version_num = 'from-a-newer-version'"))
+
+    with RunHistory(database_url) as history:
+        with pytest.raises(RunHistoryError, match="newer version") as reading:
+            history.latest_run()
+        with pytest.raises(RunHistoryError, match="newer version") as upgrading:
+            history.upgrade()
+
+    assert not isinstance(reading.value, RunHistoryNotMigratedError)
+    assert not isinstance(upgrading.value, RunHistoryNotMigratedError)
