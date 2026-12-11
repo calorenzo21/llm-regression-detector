@@ -14,6 +14,7 @@ from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
 from .domain.gate import Thresholds
 from .domain.metrics import DriftConfig
+from .repositories.run_history import RunHistory
 from .services import Gate
 
 
@@ -46,6 +47,11 @@ def make_notifier(settings: Settings, transport: httpx.AsyncBaseTransport | None
     if settings.slack.webhook_url is None:
         return ConsoleNotifier()
     return SlackNotifier(settings.slack.webhook_url.get_secret_value(), transport=transport)
+
+
+def make_run_history(settings: Settings, sqlite_path: str | None = None) -> RunHistory:
+    """Run history at the configured URL, or in the SQLite file at `sqlite_path`. It closes its connections on exit."""
+    return RunHistory(f"sqlite:///{sqlite_path}" if sqlite_path is not None else settings.db.url)
 
 
 def make_thresholds(settings: Settings) -> Thresholds:

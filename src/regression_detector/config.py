@@ -12,6 +12,8 @@ from typing import Any
 from dotenv import dotenv_values
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import make_url
+from sqlalchemy.exc import ArgumentError
 
 ENV_FILE = ".env"
 
@@ -63,21 +65,28 @@ class JudgeSettings(_Group):
     timeout_seconds: float = Field(default=120, gt=0)
 
 
+# The URL schemes whose drivers are installed: SQLite's built-in one, and psycopg 3
+DB_SCHEMES = ("sqlite", "sqlite+pysqlite", "postgresql", "postgresql+psycopg")
+
+
 class DBSettings(_Group):
-    """Run history. Only SQLite until Run history moves to SQLAlchemy."""
+    """Run history: a SQLite file by default, or a Postgres database by changing only the URL."""
 
     url: str = "sqlite:///results/eval.db"
 
     @field_validator("url")
     @classmethod
-    def _must_be_sqlite(cls, value: str) -> str:
-        if not value.startswith("sqlite:///") or value == "sqlite:///":
-            raise ValueError("must be a SQLite URL such as sqlite:///results/eval.db")
+    def _must_be_sqlite_or_postgres(cls, value: str) -> str:
+        try:
+            url = make_url(value)
+        except ArgumentError:
+            url = None
+        if url is None or url.drivername not in DB_SCHEMES or not url.database:
+            raise ValueError(
+                "must be a SQLite or Postgres URL, such as sqlite:///results/eval.db "
+                "or postgresql+psycopg://user:password@host:5432/database"
+            )
         return value
-
-    @property
-    def sqlite_path(self) -> str:
-        return self.url.removeprefix("sqlite:///")
 
 
 class SlackSettings(_Group):

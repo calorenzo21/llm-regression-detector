@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 
 def _compare_against_a_matching_baseline(suite, ollama, compare):
     for case in suite.cases:
@@ -62,3 +64,16 @@ def test_a_renamed_variable_still_in_dotenv_draws_a_warning_naming_its_new_name(
 
     assert result.exit_code == 0
     assert "OLLAMA_MODEL is no longer read: set LLM__MODEL instead" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["mysql://detector@db.test/history", "postgresql+asyncpg://detector@db.test/history", "sqlite+pysqlcipher:///eval.db"],
+)
+def test_a_db_url_without_an_installed_driver_is_rejected(run_cli, monkeypatch, url):
+    monkeypatch.setenv("DB__URL", url)
+
+    result = run_cli("history")
+
+    assert result.exit_code == 1
+    assert "DB__URL" in result.stderr

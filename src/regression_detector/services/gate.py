@@ -1,6 +1,5 @@
 """Gate a Candidate run: evaluate a Variant, compare it with its Baseline, then report, alert and store it."""
 
-import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -13,8 +12,8 @@ from ..domain.models import EvalRun, GateStatus
 from ..exceptions import NotificationError
 from ..reporting.alert import build_alert_lines
 from ..reporting.html import generate_html_report
-from ..repositories import run_history
 from ..repositories.baseline_file import read_baseline
+from ..repositories.run_history import RunHistory
 from ..repositories.suite_files import load_dataset, load_prompt
 from .evaluation import evaluate_variant
 from .summaries import (
@@ -78,33 +77,32 @@ class Gate:
 
     async def against_last_stored_run(
         self,
-        db_path: str,
+        history: RunHistory,
         request: GateRequest,
         observer: GateObserver,
         save: bool = True,
     ) -> GateSummary:
-        """Gate against the latest Run in the Run history at `db_path`, then store the Candidate run if `save`.
+        """Gate against the latest Run in `history`, then store the Candidate run there if `save`.
 
         This contradicts ADR-0002 and the glossary: Run history is never meant
         for gating, and the latest stored Run is no approved Baseline. It keeps
         the `run` command's behaviour until the gate moves to committed
         Baselines in M2.
         """
-        history = run_history.connect(db_path)
-        baseline = run_history.get_last_run(history)
+        baseline = history.latest_run()
         outcome = await self._evaluate_and_compare(request, baseline, history=history, observer=observer)
         alert = await self._alert(outcome, request)
         if not save:
             return GateSummary(outcome, alert, prompt_hash_conflict=None, saved=False)
-        conflict = run_history.find_prompt_hash_conflict(history, outcome.candidate)
-        run_history.save_run(outcome.candidate, history)
+        conflict = history.find_prompt_hash_conflict(outcome.candidate)
+        history.save(outcome.candidate)
         return GateSummary(outcome, alert, prompt_hash_conflict=conflict, saved=True)
 
     async def _evaluate_and_compare(
         self,
         request: GateRequest,
         baseline: EvalRun | None,
-        history: sqlite3.Connection | None,
+        history: RunHistory | None,
         observer: GateObserver,
     ) -> GateOutcome:
         dataset = load_dataset(request.dataset_path)
@@ -127,7 +125,7 @@ class Gate:
             )
             trend = []
             if history is not None:
-                trend = run_history.get_run_summaries(history, limit=TREND_LENGTH)
+                trend = history.summaries(limit=TREND_LENGTH)
                 drift = DriftCheck.of([run.accuracy for run in trend] + [accuracy(candidate.result_cases)], self._drift)
             if request.write_report:
                 report_path = generate_html_report(
