@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
+from typer.testing import CliRunner
 
-from regression_detector.cli import main
+from regression_detector.cli import Runtime, app
 from regression_detector.config import Settings, get_settings
 from regression_detector.domain.models import CaseResult, Category, DatasetCase, EvalRun
 from regression_detector.repositories.suite_files import load_dataset
@@ -46,6 +47,9 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     for name in list(os.environ):
         if _reads_settings(name):
             monkeypatch.delenv(name)
+    # Rich styles text even off a terminal under these, which splits what the tests look for with escape codes
+    for name in ("FORCE_COLOR", "TTY_COMPATIBLE"):
+        monkeypatch.delenv(name, raising=False)
     for line in ENV_TEST.read_text().splitlines():
         if line.strip() and not line.lstrip().startswith("#"):
             key, _, value = line.partition("=")
@@ -78,12 +82,17 @@ class CliResult:
 
 
 @pytest.fixture
-def run_cli(http: FakeHTTP, capsys: pytest.CaptureFixture[str]) -> Callable[..., CliResult]:
+def run_cli(http: FakeHTTP) -> Callable[..., CliResult]:
+    """Run the CLI through Typer's runner, with the fake transport under every client."""
+    runner = CliRunner()
+
     def run(*args: str) -> CliResult:
         get_settings.cache_clear()  # each invocation is a fresh process in real use
-        exit_code = main(list(args), transport=http)
-        captured = capsys.readouterr()
-        return CliResult(exit_code, captured.out, captured.err)
+        result = runner.invoke(app, list(args), obj=Runtime(transport=http))
+        # The runner turns a crash into exit code 1; a test must not mistake it for a handled error
+        if result.exception is not None and not isinstance(result.exception, SystemExit):
+            raise result.exception
+        return CliResult(result.exit_code, result.stdout, result.stderr)
 
     return run
 

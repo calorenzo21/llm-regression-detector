@@ -1,10 +1,28 @@
-"""The CLI's console output: renders the use cases' summaries as text."""
+"""The CLI's output layer, the only code that writes to stdout: each command's result as Rich text or as JSON.
+
+Diagnostics are not output: they go to stderr through logging.
+"""
+
+import dataclasses
+import json
+import logging
+from collections.abc import Sequence
+from enum import StrEnum
+from typing import Any, Protocol
+
+import typer
+from rich import box
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
 from ..services import (
+    CaseDiff,
     CaseProgress,
     Comparison,
     DriftCheck,
     EvaluationStart,
+    GateObserver,
     GateOutcome,
     GateStatus,
     GateSummary,
@@ -13,165 +31,326 @@ from ..services import (
     WrittenBaseline,
 )
 
-_STATUS_TEXT = {
-    GateStatus.OK: "✅ OK",
-    GateStatus.WARNING: "⚠️ WARNING",
-    GateStatus.CRITICAL: "🚨 CRITICAL",
-}
+logger = logging.getLogger(__name__)
+
+_STATUS_STYLE = {GateStatus.OK: "bold green", GateStatus.WARNING: "bold yellow", GateStatus.CRITICAL: "bold red"}
 
 
-class ConsoleObserver:
-    """Prints a gate as it runs: what it evaluates, each case under --verbose, then the comparison."""
+class OutputFormat(StrEnum):
+    TEXT = "text"
+    JSON = "json"
 
-    def __init__(self, model: str | None, judge: bool, verbose: bool) -> None:
+
+class Output(Protocol):
+    """How a command shows its result, in one format."""
+
+    def gate_observer(self, model: str | None, judge: bool) -> GateObserver:
+        """What follows a gate while it runs. `model` and `judge` are what the command asked for."""
+
+    def alert(self, text: str) -> None:
+        """Show an alert that goes to the console, for want of a Slack webhook."""
+
+    def gate(self, summary: GateSummary, slack_configured: bool) -> None:
+        """Show what the gate did, once it is done."""
+
+    def history(self, runs: list[RunSummary]) -> None: ...
+
+    def drift(self, check: DriftCheck) -> None: ...
+
+    def written_baseline(self, written: WrittenBaseline | None) -> None: ...
+
+    def upgraded(self, revision: str) -> None: ...
+
+
+def make_output(output_format: OutputFormat) -> Output:
+    return JsonOutput() if output_format is OutputFormat.JSON else TextOutput()
+
+
+class TextOutput:
+    """For people: Rich on stdout."""
+
+    def __init__(self) -> None:
+        # Without markup or emoji codes, text such as a case id in brackets prints as it is.
+        # Soft wrap keeps a long line whole where there is no terminal width, as in CI logs.
+        self._console = Console(markup=False, emoji=False, highlight=False, soft_wrap=True)
+
+    def gate_observer(self, model: str | None, judge: bool) -> GateObserver:
+        return _TextGateObserver(self._console, model, judge)
+
+    def alert(self, text: str) -> None:
+        self._console.print(text)
+
+    def gate(self, summary: GateSummary, slack_configured: bool) -> None:
+        # The observer showed the outcome; what is left came after it: the alert, the prompt check and the save
+        if summary.alert is not None:
+            if summary.alert.error is not None:
+                self._console.print(f"Could not send the alert to Slack ({summary.alert.error})", style="yellow")
+            elif slack_configured:
+                self._console.print("Alert sent to Slack.")
+        if summary.prompt_hash_conflict is not None:
+            candidate = summary.outcome.candidate
+            self._console.print(
+                f"Prompt v{candidate.prompt_version} differs from the stored Runs of that version "
+                f"({summary.prompt_hash_conflict[:12]} stored, {candidate.prompt_hash[:12]} now). "
+                "Was it edited without a new version?",
+                style="yellow",
+            )
+        if summary.saved:
+            self._console.print("Run saved to Run history.")
+
+    def history(self, runs: list[RunSummary]) -> None:
+        if not runs:
+            self._console.print("No stored Runs.")
+            return
+        table = _table(["Timestamp", "Model", "Prompt", "Accuracy", "Judge", "Mean latency"], right_aligned=3)
+        for run in runs:
+            table.add_row(
+                f"{run.timestamp:%Y-%m-%d %H:%M}",
+                run.model,
+                f"v{run.prompt_version}",
+                f"{run.accuracy:.2%}",
+                f"{run.avg_summary_score:.2f}" if run.avg_summary_score is not None else "-",
+                f"{run.avg_latency_ms:,.0f} ms" if run.avg_latency_ms is not None else "-",
+            )
+        self._console.print(table)
+
+    def drift(self, check: DriftCheck) -> None:
+        if check.moving_average is None:
+            self._console.print(f"Drift needs {check.window} stored Runs; Run history has {check.runs_available}.")
+        elif check.detected:
+            self._console.print(_drift_detected(check), style="bold yellow")
+        else:
+            self._console.print(
+                f"No drift: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
+                f"at or above the {check.threshold:.0%} threshold."
+            )
+
+    def written_baseline(self, written: WrittenBaseline | None) -> None:
+        if written is None:
+            self._console.print("No stored Runs to write as a Baseline.")
+            return
+        self._console.print(
+            f"Wrote the latest stored Run ({str(written.run_id)[:8]}, accuracy {written.accuracy:.2%}) "
+            f"to {written.path} as a Baseline."
+        )
+
+    def upgraded(self, revision: str) -> None:
+        self._console.print(f"Run history is at the latest migration, {revision}.")
+
+
+class JsonOutput:
+    """For scripts: one JSON document on stdout, and nothing else there."""
+
+    def gate_observer(self, model: str | None, judge: bool) -> GateObserver:
+        return _LoggedGateObserver()
+
+    def alert(self, text: str) -> None:
+        # Still shown to whoever runs the command, but off stdout, which holds only the JSON
+        typer.echo(text, err=True)
+
+    def gate(self, summary: GateSummary, slack_configured: bool) -> None:
+        _emit(_gate_document(summary, slack_configured))
+
+    def history(self, runs: list[RunSummary]) -> None:
+        _emit({"runs": [run.model_dump(mode="json") for run in runs]})
+
+    def drift(self, check: DriftCheck) -> None:
+        _emit(dataclasses.asdict(check))
+
+    def written_baseline(self, written: WrittenBaseline | None) -> None:
+        baseline = None
+        if written is not None:
+            baseline = {"path": str(written.path), "run_id": str(written.run_id), "accuracy": written.accuracy}
+        _emit({"baseline": baseline})
+
+    def upgraded(self, revision: str) -> None:
+        _emit({"revision": revision})
+
+
+def _emit(document: dict[str, Any]) -> None:
+    typer.echo(json.dumps(document, indent=2))
+
+
+def _drift_detected(check: DriftCheck) -> str:
+    return (
+        f"Drift detected: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
+        f"below the {check.threshold:.0%} threshold."
+    )
+
+
+def _table(headers: Sequence[str], right_aligned: int = 0) -> Table:
+    """A table without side borders, its last `right_aligned` columns, the numbers, aligned right."""
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False)
+    for position, header in enumerate(headers):
+        table.add_column(header, justify="right" if position >= len(headers) - right_aligned else "left")
+    return table
+
+
+class _TextGateObserver:
+    """Shows a gate as it runs: what it evaluates, then the outcome. Each case goes to the log, for --verbose."""
+
+    def __init__(self, console: Console, model: str | None, judge: bool) -> None:
+        self._console = console
         self._model = model
         self._judge = judge
-        self._verbose = verbose
 
     def evaluation_started(self, start: EvaluationStart) -> None:
-        print(
-            f"Evaluando {start.case_count} casos · prompt v{start.prompt_version} "
-            f"({start.prompt_hash[:12]}) · modelo {self._model or 'default'} "
-            f"· judge {'ON' if self._judge else 'OFF'}\n"
+        self._console.print(
+            f"Evaluating {start.case_count} cases: prompt v{start.prompt_version} ({start.prompt_hash[:12]}), "
+            f"model {self._model or 'default'}, Judge {'on' if self._judge else 'off'}"
         )
+        self._console.print()
 
     def case_evaluated(self, progress: CaseProgress) -> None:
-        if self._verbose:
-            marca = "✓" if progress.success else "✗"
-            print(f"  [{progress.index:>2}/{progress.total}] {progress.case_id:<15} {marca}", flush=True)
+        _log_case(progress)
 
     def outcome_ready(self, outcome: GateOutcome) -> None:
-        print()
-        _print_metrics(outcome.metrics)
-
+        self._metrics(outcome.metrics)
         if outcome.baseline is None:
-            print("ℹ️  No hay run anterior: este run queda como baseline.")  # noqa: RUF001 (output stays as is until the CLI rewrite)
+            self._console.print("No stored Run to compare with yet.")
             return
         if outcome.comparison is None:
-            print(
-                "⚠️  El dataset cambió desde el run anterior "
-                f"({outcome.baseline.dataset_version[:12]} → {outcome.candidate.dataset_version[:12]}): "
-                "no se puede diffear. Este run será el nuevo baseline del dataset actual."
+            self._console.print(
+                f"The Golden dataset changed since the Baseline ({outcome.baseline.dataset_version[:12]} → "
+                f"{outcome.candidate.dataset_version[:12]}), so the Runs can't be compared.",
+                style="yellow",
             )
             return
 
-        _print_diff(outcome.comparison)
-        drift = outcome.drift
-        if drift is not None and drift.detected:
-            print(
-                f"🐢 SLOW DRIFT: media móvil de {drift.window} runs = {drift.moving_average:.2%} (umbral {drift.threshold:.0%})"
-            )
+        self._comparison(outcome.comparison)
+        if outcome.drift is not None and outcome.drift.detected:
+            self._console.print(_drift_detected(outcome.drift), style="bold yellow")
         if outcome.report_path is not None:
-            print(f"📄 Reporte: {outcome.report_path}")
+            self._console.print(f"Report: {outcome.report_path}")
+
+    def _metrics(self, metrics: RunMetrics) -> None:
+        self._console.print(Text.assemble(("Accuracy: ", "bold"), f"{metrics.accuracy:.2%}"))
+        self._console.print()
+        by_difficulty = _table(["Difficulty", "Accuracy"], right_aligned=1)
+        for difficulty, difficulty_accuracy in metrics.accuracy_by_difficulty.items():
+            by_difficulty.add_row(difficulty, f"{difficulty_accuracy:.2%}")
+        by_category = _table(["Category", "Accuracy"], right_aligned=1)
+        for category, category_accuracy in metrics.accuracy_by_category.items():
+            by_category.add_row(category, f"{category_accuracy:.2%}")
+        self._console.print(by_difficulty)
+        self._console.print()
+        self._console.print(by_category)
+        self._console.print()
+
+        if metrics.avg_summary_score is not None:
+            self._console.print(f"Mean summary score (Judge, 1 to 5): {metrics.avg_summary_score:.2f}")
+        if metrics.avg_latency_ms is not None:
+            self._console.print(f"Mean latency per case: {metrics.avg_latency_ms:,.0f} ms")
+            self._console.print(f"Tokens: {metrics.input_tokens:,} input / {metrics.output_tokens:,} output")
+        self._console.print()
+
+    def _comparison(self, comparison: Comparison) -> None:
+        baseline, candidate, diff = comparison.baseline, comparison.candidate, comparison.diff
+
+        self._console.rule("Candidate run against its Baseline")
+        self._console.print(f"Model:          {baseline.model} → {candidate.model}")
+        self._console.print(
+            f"Prompt:         v{baseline.prompt_version} ({baseline.prompt_hash[:12]}) → "
+            f"v{candidate.prompt_version} ({candidate.prompt_hash[:12]})"
+        )
+        self._console.print(f"Golden dataset: {candidate.dataset_version[:12]} (unchanged)")
+        self._console.print()
+
+        trend = "red" if diff.global_delta < 0 else "green" if diff.global_delta > 0 else ""
+        self._console.print(
+            f"Accuracy: {comparison.baseline_accuracy:.2%} → {comparison.candidate_accuracy:.2%} "
+            f"({diff.global_delta * 100:+.2f} pts)",
+            style=trend,
+        )
+        if diff.summary_score_delta is not None:
+            self._console.print(f"Mean summary score (Judge): {diff.summary_score_delta:+.2f} of 5")
+        self._console.print()
+
+        for title, cases in (("Regressions", diff.regressions_list), ("Improvements", diff.improvements_list)):
+            if not cases:
+                self._console.print(f"{title}: none")
+                continue
+            self._console.print(f"{title} ({len(cases)})", style="bold")
+            table = _table(["Case", "Expected", "Baseline", "Candidate"])
+            for case in cases:
+                table.add_row(
+                    case.current.case_id,
+                    case.current.expected_category,
+                    case.prev.predicted_category,
+                    case.current.predicted_category,
+                )
+            self._console.print(table)
+        self._console.print()
+
+        by_category = _table(["Category", "Accuracy delta"], right_aligned=1)
+        for category, delta in diff.delta_per_category.items():
+            by_category.add_row(category, f"{delta * 100:+.2f} pts")
+        self._console.print(by_category)
+        self._console.print()
+        status = comparison.status
+        self._console.print(Text.assemble(("Gate status: ", "bold"), (status.upper(), _STATUS_STYLE[status])))
+        self._console.print()
 
 
-def print_gate_conclusion(summary: GateSummary, slack_configured: bool) -> None:
-    """What the gate did after the comparison: the alert, the prompt check and the save."""
+class _LoggedGateObserver:
+    """Follows a gate in the log alone, so stdout holds only the JSON that follows the gate."""
+
+    def evaluation_started(self, start: EvaluationStart) -> None:
+        logger.info("Evaluating %d cases: prompt v%d (%s)", start.case_count, start.prompt_version, start.prompt_hash[:12])
+
+    def case_evaluated(self, progress: CaseProgress) -> None:
+        _log_case(progress)
+
+    def outcome_ready(self, outcome: GateOutcome) -> None:
+        """The JSON shows the outcome once the gate is done."""
+
+
+def _log_case(progress: CaseProgress) -> None:
+    logger.info("Case %d/%d %s: %s", progress.index, progress.total, progress.case_id, "pass" if progress.success else "fail")
+
+
+def _gate_document(summary: GateSummary, slack_configured: bool) -> dict[str, Any]:
+    outcome = summary.outcome
+    comparison = outcome.comparison
+    alert = None
     if summary.alert is not None:
-        if summary.alert.error is not None:
-            print(f"⚠️  No se pudo enviar la alerta a Slack ({summary.alert.error})")
-        elif slack_configured:
-            print("📤 Alerta enviada a Slack")
-    if summary.prompt_hash_conflict is not None:
-        candidate = summary.outcome.candidate
-        print(
-            f"⚠️  INCONSISTENCIA: el prompt v{candidate.prompt_version} tiene otro contenido "
-            f"que en runs anteriores ({summary.prompt_hash_conflict[:12]} ≠ {candidate.prompt_hash[:12]}). "
-            "¿Editaste el prompt sin subir la versión?"
-        )
-    if summary.saved:
-        print("💾 Run guardado.")
+        alert = {
+            "destination": "slack" if slack_configured else "console",
+            "delivered": summary.alert.error is None,
+            "error": summary.alert.error,
+        }
+    return {
+        "status": summary.status,
+        "candidate": outcome.candidate.model_dump(mode="json", exclude={"result_cases"}),
+        "baseline": outcome.baseline.model_dump(mode="json", exclude={"result_cases"}) if outcome.baseline is not None else None,
+        "metrics": dataclasses.asdict(outcome.metrics),
+        "comparison": _comparison_document(comparison) if comparison is not None else None,
+        "drift": dataclasses.asdict(outcome.drift) if outcome.drift is not None else None,
+        "report_path": str(outcome.report_path) if outcome.report_path is not None else None,
+        "alert": alert,
+        "prompt_hash_conflict": summary.prompt_hash_conflict,
+        "saved": summary.saved,
+    }
 
 
-def print_upgraded(revision: str) -> None:
-    print(f"Run history is at the latest migration, {revision}.")
+def _comparison_document(comparison: Comparison) -> dict[str, Any]:
+    diff = comparison.diff
+    return {
+        "baseline_accuracy": comparison.baseline_accuracy,
+        "candidate_accuracy": comparison.candidate_accuracy,
+        "accuracy_delta": diff.global_delta,
+        "summary_score_delta": diff.summary_score_delta,
+        "delta_per_category": diff.delta_per_category,
+        "regressions": [_flipped_case_document(case) for case in diff.regressions_list],
+        "improvements": [_flipped_case_document(case) for case in diff.improvements_list],
+    }
 
 
-def print_written_baseline(written: WrittenBaseline | None) -> None:
-    if written is None:
-        print("No hay runs guardados que exportar.")
-        return
-    print(f"Baseline exportado: {written.path} (run {str(written.run_id)[:8]}, accuracy {written.accuracy:.2%})")
-
-
-def print_history(runs: list[RunSummary]) -> None:
-    if not runs:
-        print("No hay runs guardados.")
-        return
-    print(f"{'fecha':<17} {'modelo':<14} {'prompt':<8} {'accuracy':<9} {'judge':<6} {'lat. media'}")
-    for run in runs:
-        fecha = f"{run.timestamp:%Y-%m-%dT%H:%M}"
-        judge = f"{run.avg_summary_score:.2f}" if run.avg_summary_score else "—"
-        lat = f"{run.avg_latency_ms:,.0f} ms" if run.avg_latency_ms else "—"
-        print(f"{fecha:<17} {run.model:<14} v{run.prompt_version:<7} {run.accuracy:<9.2%} {judge:<6} {lat}")
-
-
-def print_drift(check: DriftCheck) -> None:
-    if check.moving_average is None:
-        print(f"Hacen falta {check.window} runs para evaluar drift ({check.runs_available} disponibles).")
-    elif check.detected:
-        print(f"🐢 SLOW DRIFT: media móvil = {check.moving_average:.2%} < umbral {check.threshold:.0%}")
-    else:
-        print(f"Sin deriva: media móvil = {check.moving_average:.2%} (umbral {check.threshold:.0%})")
-
-
-def _print_metrics(metrics: RunMetrics) -> None:
-    print(f"Precisión global: {metrics.accuracy:.2%}\n")
-
-    print("Precisión por dificultad:")
-    for difficulty, difficulty_accuracy in metrics.accuracy_by_difficulty.items():
-        print(f"    {difficulty}: {difficulty_accuracy:.2%}")
-
-    print("\nPrecisión por categoría:")
-    for category, category_accuracy in metrics.accuracy_by_category.items():
-        print(f"    {category}: {category_accuracy:.2%}")
-
-    if metrics.avg_summary_score is not None:
-        print(f"\nCalidad media del resumen (judge 1-5): {metrics.avg_summary_score:.2f}")
-
-    if metrics.avg_latency_ms is not None:
-        print(f"Latencia media por caso: {metrics.avg_latency_ms:,.0f} ms")
-        print(f"Tokens totales: {metrics.input_tokens:,} entrada / {metrics.output_tokens:,} salida")
-    print()
-
-
-def _print_diff(comparison: Comparison) -> None:
-    baseline, candidate, diff = comparison.baseline, comparison.candidate, comparison.diff
-
-    print("=" * 62)
-    print(f"  modelo:  {baseline.model}  →  {candidate.model}")
-    print(
-        f"  prompt:  v{baseline.prompt_version} ({baseline.prompt_hash[:12]})  →  "
-        f"v{candidate.prompt_version} ({candidate.prompt_hash[:12]})"
-    )
-    print(f"  dataset: {candidate.dataset_version[:12]}  (idéntico)")
-    print("=" * 62)
-
-    icono = "📉" if diff.global_delta < 0 else "📈" if diff.global_delta > 0 else "➡️"
-    print(
-        f"\n{icono} accuracy: {comparison.baseline_accuracy:.2%} → {comparison.candidate_accuracy:.2%}   "
-        f"(Δ {diff.global_delta * 100:+.2f} pts)"
-    )
-    if diff.summary_score_delta is not None:
-        print(f"⚖️  calidad del resumen (judge): Δ {diff.summary_score_delta:+.2f} sobre 5")
-
-    print(f"\n🔴 REGRESIONES ({len(diff.regressions_list)}):")
-    for cd in diff.regressions_list:
-        print(
-            f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✓  →  "
-            f"ahora: {cd.current.predicted_category} ✗   (esperado: {cd.current.expected_category})"
-        )
-    if not diff.regressions_list:
-        print("   (ninguna)")
-
-    print(f"\n🟢 MEJORAS ({len(diff.improvements_list)}):")
-    for cd in diff.improvements_list:
-        print(f"   [{cd.current.case_id}] antes: {cd.prev.predicted_category} ✗  →  ahora: {cd.current.predicted_category} ✓")
-    if not diff.improvements_list:
-        print("   (ninguna)")
-
-    print("\n📊 Por categoría:")
-    partes = [f"{cat} Δ{delta * 100:+.2f}" for cat, delta in diff.delta_per_category.items()]
-    print("   " + " · ".join(partes))
-
-    print(f"\nESTADO: {_STATUS_TEXT[comparison.status]}\n")
+def _flipped_case_document(case: CaseDiff) -> dict[str, str]:
+    """A case that passes in one Run and fails in the other, with each Run's prediction."""
+    return {
+        "case_id": case.current.case_id,
+        "expected": case.current.expected_category,
+        "baseline": case.prev.predicted_category,
+        "candidate": case.current.predicted_category,
+    }

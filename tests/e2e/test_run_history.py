@@ -1,5 +1,6 @@
 """run, history, export-baseline, drift and db upgrade end to end: the Run history lives where DB__URL points."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -121,3 +122,154 @@ def test_drift_fails_when_the_moving_average_falls_below_its_threshold(suite, ol
 
     assert drifting.exit_code == 1
     assert steady.exit_code == 0
+
+
+def test_history_lists_each_stored_run_in_a_table(suite, ollama, run_cli, monkeypatch):
+    monkeypatch.setenv("LLM__MODEL", "candidate-model")
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+
+    result = run_cli("history")
+
+    assert result.exit_code == 0
+    assert "Accuracy" in result.stdout
+    assert "candidate-model" in result.stdout
+    assert "100.00%" in result.stdout
+
+
+def test_history_says_so_when_no_run_is_stored(run_cli):
+    run_cli("db", "upgrade")
+
+    result = run_cli("history")
+
+    assert result.exit_code == 0
+    assert "No stored Runs." in result.stdout
+
+
+def test_history_lists_the_stored_runs_as_json(suite, ollama, run_cli, monkeypatch):
+    monkeypatch.setenv("LLM__MODEL", "candidate-model")
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+    _classify_every_case(suite, ollama, as_category="general")
+    _run(run_cli, suite)
+
+    result = run_cli("history", "--format", "json")
+
+    runs = json.loads(result.stdout)["runs"]
+    assert [(run["model"], run["prompt_version"], run["accuracy"]) for run in runs] == [
+        ("candidate-model", 1, 1.0),
+        ("candidate-model", 1, 0.25),
+    ]
+
+
+def test_db_upgrade_names_the_revision_it_reached(run_cli):
+    text = run_cli("db", "upgrade")
+    as_json = run_cli("db", "upgrade", "--format", "json")
+
+    assert "Run history is at the latest migration, 0001." in text.stdout
+    assert json.loads(as_json.stdout) == {"revision": "0001"}
+
+
+def test_export_baseline_names_the_file_and_the_run_it_wrote(suite, ollama, run_cli):
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+    [stored] = json.loads(run_cli("history", "--format", "json").stdout)["runs"]
+
+    text = run_cli("export-baseline", "--out", "baselines/text.json")
+    as_json = run_cli("export-baseline", "--out", "baselines/exported.json", "--format", "json")
+
+    assert f"Wrote the latest stored Run ({stored['id'][:8]}, accuracy 100.00%) to baselines/text.json" in text.stdout
+    assert json.loads(as_json.stdout) == {
+        "baseline": {"path": "baselines/exported.json", "run_id": stored["id"], "accuracy": 1.0}
+    }
+
+
+def test_export_baseline_without_stored_runs_writes_null_as_json(run_cli):
+    run_cli("db", "upgrade")
+
+    result = run_cli("export-baseline", "--out", "baselines/exported.json", "--format", "json")
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout) == {"baseline": None}
+
+
+def test_drift_reports_the_moving_average_against_its_threshold(suite, ollama, run_cli, monkeypatch):
+    monkeypatch.setenv("DRIFT_WINDOW", "2")
+    monkeypatch.setenv("DRIFT_THRESHOLD", "0.9")
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+
+    too_few = run_cli("drift")
+    _classify_every_case(suite, ollama, as_category="general")
+    _run(run_cli, suite)
+    text = run_cli("drift")
+    as_json = run_cli("drift", "--format", "json")
+
+    assert "Drift needs 2 stored Runs; Run history has 1." in too_few.stdout
+    assert "Drift detected: the moving average of the last 2 Runs is 62.50%, below the 90% threshold." in text.stdout
+    assert as_json.exit_code == 1
+    assert json.loads(as_json.stdout) == {
+        "window": 2,
+        "threshold": 0.9,
+        "runs_available": 2,
+        "moving_average": 0.625,
+        "detected": True,
+    }
+
+
+def test_the_first_run_has_nothing_to_compare_with_and_is_stored(suite, ollama, run_cli):
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+
+    result = _run(run_cli, suite)
+
+    assert result.exit_code == 0
+    assert "No stored Run to compare with yet." in result.stdout
+    assert "Run saved to Run history." in result.stdout
+
+
+def test_the_first_run_has_no_gate_status_in_the_json(suite, ollama, run_cli):
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+
+    result = _run(run_cli, suite, "--format", "json")
+
+    gate = json.loads(result.stdout)
+    assert result.exit_code == 0
+    assert (gate["status"], gate["baseline"], gate["comparison"], gate["saved"]) == (None, None, None, True)
+
+
+def test_run_reports_a_critical_drop_and_the_drift_it_causes_as_json(suite, ollama, run_cli, monkeypatch):
+    monkeypatch.setenv("DRIFT_WINDOW", "2")
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+    _classify_every_case(suite, ollama, as_category="general")
+
+    result = _run(run_cli, suite, "--format", "json")
+
+    gate = json.loads(result.stdout)
+    assert result.exit_code == 2
+    assert gate["status"] == "critical"
+    assert gate["drift"] == {"window": 2, "threshold": 0.85, "runs_available": 2, "moving_average": 0.625, "detected": True}
+    assert gate["saved"] is True
+
+
+def test_run_says_so_when_the_golden_dataset_changed_since_the_last_stored_run(suite, ollama, run_cli):
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+    suite.dataset.write_text("".join(case.model_dump_json() + "\n" for case in suite.cases[:3]))
+
+    text = _run(run_cli, suite, "--no-save")
+    as_json = _run(run_cli, suite, "--no-save", "--format", "json")
+
+    assert text.exit_code == 0
+    assert "The Golden dataset changed since the Baseline" in text.stdout
+    gate = json.loads(as_json.stdout)
+    assert gate["baseline"] is not None
+    assert (gate["status"], gate["comparison"]) == (None, None)

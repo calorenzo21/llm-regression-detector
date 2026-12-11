@@ -3,10 +3,10 @@
 from ..domain.metrics import accuracy
 from ..domain.models import EvalRun, GateStatus, RunDiff
 
-_STATUS_META = {
-    GateStatus.OK: ("✅", "Sin regresiones"),
-    GateStatus.WARNING: ("⚠️", "Regresión detectada — revisar antes de mergear"),
-    GateStatus.CRITICAL: ("🚨", "REGRESIÓN CRÍTICA — merge bloqueado"),
+_HEADLINES = {
+    GateStatus.OK: "No Regressions",
+    GateStatus.WARNING: "Regression detected: review before merging",
+    GateStatus.CRITICAL: "Critical Regression: merge blocked",
 }
 
 
@@ -17,20 +17,19 @@ def build_alert_lines(
     current: EvalRun,
     report_path: str | None = None,
 ) -> list[str]:
-    emoji, headline = _STATUS_META[status]
     acc_prev = accuracy(previous.result_cases)
     acc_curr = accuracy(current.result_cases)
 
     lines = [
-        f"{emoji} *Eval de regresión — {status.upper()}*",
-        headline,
-        f"Accuracy: {acc_prev:.2%} → {acc_curr:.2%} (Δ {diff.global_delta * 100:+.2f} pts)",
-        f"Regresiones: {len(diff.regressions_list)} · Mejoras: {len(diff.improvements_list)}",
-        f"Cambio: modelo {previous.model} → {current.model} · prompt v{previous.prompt_version} → v{current.prompt_version}",
+        f"*Regression gate: {status.upper()}*",
+        _HEADLINES[status],
+        f"Accuracy: {acc_prev:.2%} → {acc_curr:.2%} ({diff.global_delta * 100:+.2f} pts)",
+        f"Regressions: {len(diff.regressions_list)} · Improvements: {len(diff.improvements_list)}",
+        f"Change: model {previous.model} → {current.model} · prompt v{previous.prompt_version} → v{current.prompt_version}",
     ]
     if diff.regressions_list:
-        casos = ", ".join(cd.current.case_id for cd in diff.regressions_list[:5])
-        lines.append(f"Casos rotos: {casos}")
+        cases = ", ".join(cd.current.case_id for cd in diff.regressions_list[:5])
+        lines.append(f"Regressed cases: {cases}")
     if report_path:
-        lines.append(f"Reporte completo: {report_path}")
+        lines.append(f"Full report: {report_path}")
     return lines

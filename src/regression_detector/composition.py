@@ -4,7 +4,7 @@ Every factory takes an optional httpx transport. In production it is None and
 the clients talk to the network; the end-to-end tests pass a scripted fake.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
@@ -42,10 +42,14 @@ def make_judge_client(settings: Settings, transport: httpx.AsyncBaseTransport | 
     )
 
 
-def make_notifier(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> Notifier:
-    """Slack when a webhook is configured, the console otherwise."""
+def make_notifier(
+    settings: Settings,
+    show_alert: Callable[[str], None],
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Notifier:
+    """Slack when a webhook is configured, otherwise the console, where `show_alert` puts the alert."""
     if settings.slack.webhook_url is None:
-        return ConsoleNotifier()
+        return ConsoleNotifier(show_alert)
     return SlackNotifier(settings.slack.webhook_url.get_secret_value(), transport=transport)
 
 
@@ -69,13 +73,17 @@ def make_drift_config(settings: Settings) -> DriftConfig:
 @asynccontextmanager
 async def make_gate(
     settings: Settings,
+    show_alert: Callable[[str], None],
     model: str | None = None,
     judge: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[Gate]:
-    """A Gate on the classifier's LLM, graded by the Judge if `judge`. Its clients close on exit."""
+    """A Gate on the classifier's LLM, graded by the Judge if `judge`. Its clients close on exit.
+
+    Without a Slack webhook, it hands its alerts to `show_alert`.
+    """
     async with AsyncExitStack() as clients:
         llm = await clients.enter_async_context(make_llm_client(settings, model=model, transport=transport))
         judge_client = await clients.enter_async_context(make_judge_client(settings, transport=transport)) if judge else None
-        notifier = await clients.enter_async_context(make_notifier(settings, transport=transport))
+        notifier = await clients.enter_async_context(make_notifier(settings, show_alert, transport=transport))
         yield Gate(llm, judge_client, notifier, make_thresholds(settings), make_drift_config(settings))
