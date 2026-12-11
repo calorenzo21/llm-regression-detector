@@ -92,7 +92,7 @@ def test_under_format_json_the_console_alert_goes_to_stderr(suite, ollama, compa
 
     result = compare(suite.baseline(suite.all_correct()), "--format", "json")
 
-    assert json.loads(result.stdout)["alert"] == {"delivered": True, "error": None}
+    assert json.loads(result.stdout)["alert"] == {"destination": "console", "delivered": True, "error": None}
     assert "Regression gate: CRITICAL" in result.stderr
 
 
@@ -103,7 +103,7 @@ def test_a_failed_slack_alert_is_reported_in_the_json(suite, ollama, http, compa
 
     result = compare(suite.baseline(suite.all_correct()), "--format", "json")
 
-    assert json.loads(result.stdout)["alert"] == {"delivered": False, "error": "Slack answered HTTP 500"}
+    assert json.loads(result.stdout)["alert"] == {"destination": "slack", "delivered": False, "error": "Slack answered HTTP 500"}
 
 
 def test_a_passing_gate_sends_no_alert(suite, ollama, compare):

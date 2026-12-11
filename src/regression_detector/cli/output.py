@@ -118,11 +118,7 @@ class TextOutput:
         if check.moving_average is None:
             self._console.print(f"Drift needs {check.window} stored Runs; Run history has {check.runs_available}.")
         elif check.detected:
-            self._console.print(
-                f"Drift detected: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
-                f"below the {check.threshold:.0%} threshold.",
-                style="bold yellow",
-            )
+            self._console.print(_drift_detected(check), style="bold yellow")
         else:
             self._console.print(
                 f"No drift: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
@@ -153,7 +149,7 @@ class JsonOutput:
         typer.echo(text, err=True)
 
     def gate(self, summary: GateSummary, slack_configured: bool) -> None:
-        _emit(_gate_document(summary))
+        _emit(_gate_document(summary, slack_configured))
 
     def history(self, runs: list[RunSummary]) -> None:
         _emit({"runs": [run.model_dump(mode="json") for run in runs]})
@@ -173,6 +169,13 @@ class JsonOutput:
 
 def _emit(document: dict[str, Any]) -> None:
     typer.echo(json.dumps(document, indent=2))
+
+
+def _drift_detected(check: DriftCheck) -> str:
+    return (
+        f"Drift detected: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
+        f"below the {check.threshold:.0%} threshold."
+    )
 
 
 def _table(headers: Sequence[str], right_aligned: int = 0) -> Table:
@@ -215,13 +218,8 @@ class _TextGateObserver:
             return
 
         self._comparison(outcome.comparison)
-        drift = outcome.drift
-        if drift is not None and drift.detected:
-            self._console.print(
-                f"Drift: the moving average of the last {drift.window} Runs is {drift.moving_average:.2%}, "
-                f"below the {drift.threshold:.0%} threshold.",
-                style="bold yellow",
-            )
+        if outcome.drift is not None and outcome.drift.detected:
+            self._console.print(_drift_detected(outcome.drift), style="bold yellow")
         if outcome.report_path is not None:
             self._console.print(f"Report: {outcome.report_path}")
 
@@ -311,9 +309,16 @@ def _log_case(progress: CaseProgress) -> None:
     logger.info("Case %d/%d %s: %s", progress.index, progress.total, progress.case_id, "pass" if progress.success else "fail")
 
 
-def _gate_document(summary: GateSummary) -> dict[str, Any]:
+def _gate_document(summary: GateSummary, slack_configured: bool) -> dict[str, Any]:
     outcome = summary.outcome
     comparison = outcome.comparison
+    alert = None
+    if summary.alert is not None:
+        alert = {
+            "destination": "slack" if slack_configured else "console",
+            "delivered": summary.alert.error is None,
+            "error": summary.alert.error,
+        }
     return {
         "status": summary.status,
         "candidate": outcome.candidate.model_dump(mode="json", exclude={"result_cases"}),
@@ -322,7 +327,7 @@ def _gate_document(summary: GateSummary) -> dict[str, Any]:
         "comparison": _comparison_document(comparison) if comparison is not None else None,
         "drift": dataclasses.asdict(outcome.drift) if outcome.drift is not None else None,
         "report_path": str(outcome.report_path) if outcome.report_path is not None else None,
-        "alert": None if summary.alert is None else {"delivered": summary.alert.error is None, "error": summary.alert.error},
+        "alert": alert,
         "prompt_hash_conflict": summary.prompt_hash_conflict,
         "saved": summary.saved,
     }

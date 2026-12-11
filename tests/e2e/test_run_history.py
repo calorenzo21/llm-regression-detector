@@ -225,15 +225,22 @@ def test_the_first_run_has_nothing_to_compare_with_and_is_stored(suite, ollama, 
     run_cli("db", "upgrade")
     _classify_every_case(suite, ollama)
 
-    # --no-save leaves Run history empty, so the text Run is a first Run too
-    as_json = _run(run_cli, suite, "--no-save", "--format", "json")
-    text = _run(run_cli, suite)
+    result = _run(run_cli, suite)
 
-    gate = json.loads(as_json.stdout)
-    assert (gate["status"], gate["baseline"], gate["comparison"], gate["saved"]) == (None, None, None, False)
-    assert text.exit_code == 0
-    assert "No stored Run to compare with yet." in text.stdout
-    assert "Run saved to Run history." in text.stdout
+    assert result.exit_code == 0
+    assert "No stored Run to compare with yet." in result.stdout
+    assert "Run saved to Run history." in result.stdout
+
+
+def test_the_first_run_has_no_gate_status_in_the_json(suite, ollama, run_cli):
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+
+    result = _run(run_cli, suite, "--format", "json")
+
+    gate = json.loads(result.stdout)
+    assert result.exit_code == 0
+    assert (gate["status"], gate["baseline"], gate["comparison"], gate["saved"]) == (None, None, None, True)
 
 
 def test_run_reports_a_critical_drop_and_the_drift_it_causes_as_json(suite, ollama, run_cli, monkeypatch):

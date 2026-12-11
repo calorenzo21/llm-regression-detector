@@ -38,12 +38,49 @@ def test_every_history_command_prints_only_json_under_format_json_even_when_verb
 
     result = run_cli(*command, "--format", "json", "--verbose")
 
-    json.loads(result.stdout)
+    assert isinstance(json.loads(result.stdout), dict)
 
 
 def _classify_every_case_correctly(suite, ollama):
     for case in suite.cases:
         ollama.classifies(case.email, case.expected_category)
+
+
+@pytest.mark.parametrize("command", ["run", "compare-baseline"])
+def test_a_gate_prints_only_json_under_format_json_even_when_verbose_and_alerting(suite, ollama, run_cli, command):
+    # Every case regresses, so the gate alerts the console as well as logging each case
+    baseline = suite.baseline(suite.all_correct())
+    run_cli("db", "upgrade")
+    if command == "run":
+        _classify_every_case_correctly(suite, ollama)
+        run_cli("run", "--prompt", str(suite.prompt), "--dataset", str(suite.dataset), "--no-report")
+    for case in suite.cases:
+        ollama.classifies(case.email, "general" if case.expected_category != "general" else "billing")
+    extra = ["--baseline", str(baseline)] if command == "compare-baseline" else []
+
+    result = run_cli(
+        command,
+        *extra,
+        "--prompt",
+        str(suite.prompt),
+        "--dataset",
+        str(suite.dataset),
+        "--no-report",
+        "--format",
+        "json",
+        "--verbose",
+    )
+
+    assert json.loads(result.stdout)["status"] == "critical"
+
+
+@pytest.mark.parametrize(
+    ("command", "variable"), [(["run"], "$LLM__MODEL"), (["compare-baseline"], "$LLM__MODEL"), (["history"], "$DB__URL")]
+)
+def test_the_help_names_the_variable_behind_a_default(run_cli, command, variable):
+    result = run_cli(*command, "--help")
+
+    assert variable in result.stdout
 
 
 def test_a_gate_writes_nothing_to_stderr_by_default(suite, ollama, compare):
@@ -88,5 +125,5 @@ def test_a_gate_reports_in_text_without_emoji(suite, ollama, run_cli, monkeypatc
 
     assert result.exit_code == 2
     assert "Report: " in result.stdout
-    assert "Drift: " in result.stdout
+    assert "Drift detected: " in result.stdout
     assert not EMOJI.findall(result.stdout + result.stderr)

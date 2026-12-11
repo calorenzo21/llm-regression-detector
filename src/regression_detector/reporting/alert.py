@@ -6,7 +6,7 @@ from ..domain.models import EvalRun, GateStatus, RunDiff
 _HEADLINES = {
     GateStatus.OK: "No Regressions",
     GateStatus.WARNING: "Regression detected: review before merging",
-    GateStatus.CRITICAL: "Critical regression: merge blocked",
+    GateStatus.CRITICAL: "Critical Regression: merge blocked",
 }
 
 

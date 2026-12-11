@@ -55,12 +55,12 @@ app.add_typer(db_app, name="db")
 
 PromptOption = Annotated[str, typer.Option(help="Path of the prompt YAML to evaluate.")]
 DatasetOption = Annotated[str, typer.Option(help="Path of the Golden dataset (JSONL).")]
-ModelOption = Annotated[str | None, typer.Option(help="Ollama model to evaluate. [default: $LLM__MODEL]")]
+ModelOption = Annotated[str | None, typer.Option(help="Ollama model to evaluate. (default: $LLM__MODEL)")]
 JudgeOption = Annotated[bool, typer.Option("--judge", help="Grade each summary with the Judge.")]
 VerboseOption = Annotated[bool, typer.Option("--verbose", help="Log diagnostics to stderr, such as each case's result.")]
 NoReportOption = Annotated[bool, typer.Option("--no-report", help="Skip the HTML report.")]
 AlertOption = Annotated[bool, typer.Option("--alert", help="Send the alert even when the Gate status is ok.")]
-DbOption = Annotated[str | None, typer.Option(help="Path of a SQLite file for Run history. [default: $DB__URL]")]
+DbOption = Annotated[str | None, typer.Option(help="Path of a SQLite file for Run history. (default: $DB__URL)")]
 FormatOption = Annotated[
     OutputFormat, typer.Option("--format", help="text for people, or json for scripts: only JSON on stdout.")
 ]
@@ -105,7 +105,9 @@ def run(
         observer = cli.output.gate_observer(model, judge)
 
         async def run_gate() -> GateSummary:
-            async with make_gate(cli.settings, cli.output.alert, model=model, judge=judge, transport=cli.transport) as gate:
+            async with make_gate(
+                cli.settings, show_alert=cli.output.alert, model=model, judge=judge, transport=cli.transport
+            ) as gate:
                 with make_run_history(cli.settings, db) as run_history:
                     return await gate.against_last_stored_run(run_history, request, observer, save=not no_save)
 
@@ -131,7 +133,9 @@ def compare_baseline(
         observer = cli.output.gate_observer(model, judge)
 
         async def run_gate() -> GateSummary:
-            async with make_gate(cli.settings, cli.output.alert, model=model, judge=judge, transport=cli.transport) as gate:
+            async with make_gate(
+                cli.settings, show_alert=cli.output.alert, model=model, judge=judge, transport=cli.transport
+            ) as gate:
                 return await gate.against_baseline_file(baseline, request, observer)
 
         _conclude_gate(asyncio.run(run_gate()), cli)
