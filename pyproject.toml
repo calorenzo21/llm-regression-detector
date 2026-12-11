@@ -11,7 +11,9 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.3",
+    "rich>=15.0.0",
     "sqlalchemy>=2.1.10",
+    "typer>=0.29.3",
 ]
 
 [project.scripts]

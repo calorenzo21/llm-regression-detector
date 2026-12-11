@@ -32,6 +32,8 @@ uv run regression-detector history                             # runs guardados
 ```
 
 Comandos: `run` · `history` · `drift` · `export-baseline` · `compare-baseline` (gate de CI) · `db upgrade`.
+Todos aceptan `--format json`, que deja en stdout solo el JSON del resultado, y `--verbose`,
+que sube el nivel del log de diagnóstico, siempre en stderr.
 
 El historial de runs vive en SQLite por defecto (`results/eval.db`); con
 `DB__URL=postgresql+psycopg://usuario:clave@host:5432/base` pasa a Postgres sin tocar
