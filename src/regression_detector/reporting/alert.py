@@ -28,7 +28,7 @@ def build_alert_lines(
         f"Change: model {baseline.model} → {candidate.model} · prompt v{baseline.prompt_version} → v{candidate.prompt_version}",
     ]
     if diff.regressions:
-        cases = ", ".join(cd.candidate.case_id for cd in diff.regressions[:5])
+        cases = ", ".join(case.candidate.case_id for case in diff.regressions[:5])
         lines.append(f"Regressed cases: {cases}")
     if report_path:
         lines.append(f"Full report: {report_path}")

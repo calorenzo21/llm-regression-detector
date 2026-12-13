@@ -1,4 +1,4 @@
-"""The prompt and Golden dataset files a Run evaluates."""
+"""The prompt files and the Golden dataset that a Run reads."""
 
 from __future__ import annotations
 

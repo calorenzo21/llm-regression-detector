@@ -117,7 +117,8 @@ class Run(BaseModel):
     model: str
     prompt_version: int
     prompt_hash: str
-    # The Golden dataset's Dataset.hash. Baselines written before the rename call it dataset_version
+    # The Golden dataset's Dataset.hash. Baselines written before the rename call it
+    # dataset_version, as the committed one does until its next Promotion
     dataset_hash: str = Field(validation_alias=AliasChoices("dataset_hash", "dataset_version"))
     judge_model: str | None = None
     result_cases: list[CaseResult]

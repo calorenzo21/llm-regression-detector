@@ -10,13 +10,13 @@ def _ten_passing_cases():
     return {f"c{i}": (B, B) for i in range(10)}
 
 
-def test_ok_without_changes(factory):
+def test_unchanged_runs_are_ok(factory):
     outcomes = _ten_passing_cases()
     diff = diff_runs(factory(outcomes), factory(outcomes))
     assert classify_status(diff, THRESHOLDS) is GateStatus.OK
 
 
-def test_critical_on_an_overall_drop(factory):
+def test_an_overall_drop_is_critical(factory):
     baseline = factory(_ten_passing_cases())  # 10/10
     broken = {f"c{i}": (B, A) for i in range(2)} | {f"c{i}": (B, B) for i in range(2, 10)}
     candidate = factory(broken)  # 8/10 → -20 pts
@@ -24,7 +24,7 @@ def test_critical_on_an_overall_drop(factory):
     assert classify_status(diff, THRESHOLDS) is GateStatus.CRITICAL
 
 
-def test_warning_on_churn_even_when_the_net_delta_is_positive(factory):
+def test_churn_warns_even_when_the_net_delta_is_positive(factory):
     # 1 Regression in billing (5 cases → -20 pts, short of the -25 Category collapse)
     # + 2 Improvements in technical → +10 pts overall... but something that worked broke
     baseline = factory(
@@ -60,7 +60,7 @@ def test_warning_on_churn_even_when_the_net_delta_is_positive(factory):
     assert classify_status(diff, THRESHOLDS) is GateStatus.WARNING
 
 
-def test_critical_on_a_category_collapse_while_overall_accuracy_rises(factory):
+def test_a_category_collapse_is_critical_even_when_overall_accuracy_rises(factory):
     # general goes from 2/2 to 0/2 (-100 pts in the category); the rest improves
     baseline = factory(
         {"g1": (G, G), "g2": (G, G), "a1": (A, B), "a2": (A, B), "a3": (A, B), "b1": (B, B), "b2": (B, B), "b3": (B, B)}

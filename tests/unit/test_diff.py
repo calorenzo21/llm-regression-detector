@@ -24,7 +24,7 @@ def test_the_overall_delta_is_net(factory):
     assert abs(diff.global_delta - 0.25) < 1e-9
 
 
-def test_the_delta_per_category(factory):
+def test_each_category_gets_its_own_delta(factory):
     baseline = factory({"g1": (G, G), "g2": (G, G), "b1": (B, B)})
     candidate = factory({"g1": (G, A), "g2": (G, B), "b1": (B, B)})  # general collapses
     diff = diff_runs(baseline, candidate)

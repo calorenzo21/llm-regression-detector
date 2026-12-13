@@ -24,7 +24,7 @@ _CASE_HEADER = (
 def _case_rows(flipped: list[CaseDiff], dataset: Dataset | None, candidate: Run) -> str:
     emails: dict[str, str] = {}
     if dataset is not None and dataset.hash == candidate.dataset_hash:
-        emails = {case.id: case.email for case in dataset.cases}
+        emails = {dataset_case.id: dataset_case.email for dataset_case in dataset.cases}
     rows = []
     for case in flipped:
         email = escape(emails.get(case.candidate.case_id, "—")[:180])
@@ -173,7 +173,7 @@ def generate_html_report(
   {_case_rows(diff.improvements, dataset, candidate)}
 </table>
 
-<h2>Trend</h2>
+<h2>Trend{f" (last {len(trend)} Runs)" if trend else ""}</h2>
 {_trend_bars(trend)}
 {drift_html}
 

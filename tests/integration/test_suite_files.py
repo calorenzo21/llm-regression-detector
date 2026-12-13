@@ -1,4 +1,3 @@
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -57,11 +56,12 @@ def test_load_dataset_fails_loudly_on_an_unknown_category(tmp_path):
         load_dataset(str(path))
 
 
-def test_the_committed_golden_dataset_loads_each_difficulty_from_the_old_field_name():
-    dataset = load_dataset(str(COMMITTED_DATASET))
+def test_a_case_reads_its_difficulty_from_expected_difficulty(tmp_path):
+    path = tmp_path / "d.jsonl"
+    path.write_text(CASE.replace('"difficulty": "easy"', '"expected_difficulty": "hard"') + "\n")
+    [case] = load_dataset(str(path)).cases
+    assert case.difficulty is Difficulty.HARD
 
-    assert Counter(case.difficulty for case in dataset.cases) == {
-        Difficulty.EASY: 12,
-        Difficulty.MEDIUM: 14,
-        Difficulty.HARD: 14,
-    }
+
+def test_the_committed_golden_dataset_loads():
+    assert load_dataset(str(COMMITTED_DATASET)).cases

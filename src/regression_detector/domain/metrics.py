@@ -1,4 +1,6 @@
-"""Scores over a Run's case results: pure calculation, with no I/O and no LLM.
+"""Measures over a Run's case results: accuracy, the Judge's mean score, latency and tokens.
+
+Pure calculation, with no I/O and no LLM.
 
 The project's only definition of accuracy: evaluation, the diff and the
 reports all import it from here, so there is one formula to maintain.
@@ -57,10 +59,10 @@ def detect_drift(
     window: int,
     threshold: float,
 ) -> tuple[bool, float | None]:
-    """Slow drift: the moving average of the last `window` Runs falls below `threshold`.
+    """Whether the moving average of the last `window` Runs' accuracy falls below `threshold`.
 
-    It catches the gradual decline that comparing one Run with the next
-    misses: no single step raises an alert, but the trend goes down.
+    It catches a gradual decline that no single gate sees: each Candidate run
+    stays close enough to its Baseline to pass, but the trend goes down.
     `accuracies` is in chronological order, the oldest first.
 
     Returns (detected, moving_average); the average is None until there are
