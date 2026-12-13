@@ -8,7 +8,7 @@ from ..clients.notifiers import Notifier
 from ..domain.diff import diff_runs
 from ..domain.gate import Thresholds, classify_status
 from ..domain.metrics import DriftConfig, accuracy
-from ..domain.models import EvalRun, GateStatus
+from ..domain.models import GateStatus, Run
 from ..exceptions import NotificationError
 from ..reporting.alert import build_alert_lines
 from ..reporting.html import generate_html_report
@@ -101,7 +101,7 @@ class Gate:
     async def _evaluate_and_compare(
         self,
         request: GateRequest,
-        baseline: EvalRun | None,
+        baseline: Run | None,
         history: RunHistory | None,
         observer: GateObserver,
     ) -> GateOutcome:

@@ -1,39 +1,42 @@
 from .metrics import accuracy, avg_summary_score
-from .models import CaseDiff, Category, EvalRun, RunDiff
+from .models import CaseDiff, Category, Run, RunDiff
 
 
-def diff_runs(previous: EvalRun, current: EvalRun) -> RunDiff | None:
-    """Compara dos runs caso a caso. El valor central del sistema.
+def diff_runs(baseline: Run, candidate: Run) -> RunDiff | None:
+    """Compare a Candidate run with its Baseline case by case: the core of the gate.
 
-    Devuelve None si los runs usaron datasets distintos: comparar accuracies
-    sobre exámenes distintos produce regresiones fantasma (y de paso, hashes
-    iguales garantizan los mismos case_id en ambos lados).
+    Returns None when the Runs scored different Golden datasets: comparing
+    accuracy over different cases reports Regressions that never happened.
+    Equal dataset hashes also guarantee that both Runs hold the same case ids.
     """
-    if previous.dataset_version != current.dataset_version:
+    if baseline.dataset_hash != candidate.dataset_hash:
         return None
 
-    prev_by_id = {case.case_id: case for case in previous.result_cases}
+    baseline_by_id = {case.case_id: case for case in baseline.result_cases}
 
-    regressions_list = [
-        CaseDiff(prev=prev_by_id[case.case_id], current=case)
-        for case in current.result_cases
-        if prev_by_id[case.case_id].success and not case.success
+    regressions = [
+        CaseDiff(baseline=baseline_by_id[case.case_id], candidate=case)
+        for case in candidate.result_cases
+        if baseline_by_id[case.case_id].success and not case.success
     ]
 
-    improvements_list = [
-        CaseDiff(prev=prev_by_id[case.case_id], current=case)
-        for case in current.result_cases
-        if not prev_by_id[case.case_id].success and case.success
+    improvements = [
+        CaseDiff(baseline=baseline_by_id[case.case_id], candidate=case)
+        for case in candidate.result_cases
+        if not baseline_by_id[case.case_id].success and case.success
     ]
 
-    prev_score = avg_summary_score(previous.result_cases)
-    curr_score = avg_summary_score(current.result_cases)
-    summary_score_delta = curr_score - prev_score if prev_score is not None and curr_score is not None else None
+    baseline_score = avg_summary_score(baseline.result_cases)
+    candidate_score = avg_summary_score(candidate.result_cases)
+    summary_score_delta = candidate_score - baseline_score if baseline_score is not None and candidate_score is not None else None
 
     return RunDiff(
-        regressions_list=regressions_list,
-        improvements_list=improvements_list,
-        global_delta=accuracy(current.result_cases) - accuracy(previous.result_cases),
-        delta_per_category={cat: accuracy(current.result_cases, cat) - accuracy(previous.result_cases, cat) for cat in Category},
+        regressions=regressions,
+        improvements=improvements,
+        global_delta=accuracy(candidate.result_cases) - accuracy(baseline.result_cases),
+        delta_per_category={
+            category: accuracy(candidate.result_cases, category) - accuracy(baseline.result_cases, category)
+            for category in Category
+        },
         summary_score_delta=summary_score_delta,
     )

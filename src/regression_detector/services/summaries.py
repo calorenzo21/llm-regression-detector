@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 from ..domain.metrics import DriftConfig, accuracy, avg_latency_ms, avg_summary_score, detect_drift, total_tokens
-from ..domain.models import CaseResult, Category, Difficulty, EvalRun, GateStatus, RunDiff
+from ..domain.models import CaseResult, Category, Difficulty, GateStatus, Run, RunDiff
 
 
 @dataclass(frozen=True)
@@ -77,8 +77,8 @@ class CaseProgress:
 class Comparison:
     """A Candidate run compared case by case with its Baseline, and the Gate status that follows."""
 
-    baseline: EvalRun
-    candidate: EvalRun
+    baseline: Run
+    candidate: Run
     diff: RunDiff
     status: GateStatus
     baseline_accuracy: float
@@ -89,10 +89,10 @@ class Comparison:
 class GateOutcome:
     """A Candidate run and how it compares with its Baseline, before any alert is sent or the Run is stored."""
 
-    candidate: EvalRun
+    candidate: Run
     metrics: RunMetrics
     # None when there is no Run to compare with
-    baseline: EvalRun | None
+    baseline: Run | None
     # None without a Baseline, or when the Golden dataset changed since the Baseline
     comparison: Comparison | None
     # Only when gating against Run history, which holds the trend

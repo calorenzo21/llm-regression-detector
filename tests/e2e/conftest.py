@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from regression_detector.cli import Runtime, app
 from regression_detector.config import Settings, get_settings
-from regression_detector.domain.models import CaseResult, Category, DatasetCase, EvalRun
+from regression_detector.domain.models import CaseResult, Category, DatasetCase, Difficulty, Run
 from regression_detector.repositories.suite_files import load_dataset
 
 from .fake_http import FakeHTTP, FakeOllama
@@ -127,13 +127,13 @@ class SuiteFiles:
     def baseline(self, predicted: dict[str, Category]) -> Path:
         """Write a Baseline whose Run predicted `predicted[case_id]` for each case."""
         run_id = uuid.uuid4()
-        run = EvalRun(
+        run = Run(
             id=run_id,
             timestamp=datetime(2026, 1, 1, tzinfo=UTC),
             model="baseline-model",
             prompt_version=1,
             prompt_hash="baseline-prompt-hash",
-            dataset_version=load_dataset(str(self.dataset)).hash,
+            dataset_hash=load_dataset(str(self.dataset)).hash,
             result_cases=[
                 CaseResult(
                     case_id=case.id,
@@ -143,7 +143,7 @@ class SuiteFiles:
                     expected_summary=case.expected_summary,
                     predicted_summary="Baseline summary.",
                     success=predicted[case.id] == case.expected_category,
-                    difficulty=case.expected_difficulty,
+                    difficulty=case.difficulty,
                 )
                 for case in self.cases
             ],
@@ -165,7 +165,7 @@ def suite(tmp_path: Path) -> SuiteFiles:
             email=f"Email about {category}.",
             expected_category=category,
             expected_summary=f"The customer writes about {category}.",
-            expected_difficulty="easy",
+            difficulty=Difficulty.EASY,
         )
         for category in Category
     ]

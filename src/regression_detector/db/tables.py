@@ -37,7 +37,7 @@ class RunRow(Base):
     prompt_version: Mapped[int]
     prompt_hash: Mapped[str]
     # The hash of the Golden dataset
-    dataset_version: Mapped[str]
+    dataset_hash: Mapped[str]
     # None when the Run had no Judge
     judge_model: Mapped[str | None]
 

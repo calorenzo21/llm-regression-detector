@@ -7,13 +7,16 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, inspect, text
 
+from regression_detector.db import migrations
 from regression_detector.db.engine import make_engine
 from regression_detector.db.tables import Base
-from regression_detector.domain.models import CaseResult, Category, Difficulty, EvalRun
+from regression_detector.domain.models import CaseResult, Category, Difficulty, Run
 from regression_detector.exceptions import RunHistoryError, RunHistoryNotMigratedError
 from regression_detector.repositories.run_history import RunHistory
 
@@ -52,6 +55,15 @@ CREATE TABLE IF NOT EXISTS case_results (
 def _migrated(url: str) -> None:
     with RunHistory(url) as history:
         history.upgrade()
+
+
+def _migrated_to(url: str, revision: str) -> None:
+    """Apply the migrations up to `revision` only, as a version of the detector that stopped there did."""
+    with _connection(url) as connection:
+        config = Config()
+        config.set_main_option("script_location", str(migrations.MIGRATIONS).replace("%", "%%"))
+        config.attributes["connection"] = connection
+        command.upgrade(config, revision)
 
 
 @contextmanager
@@ -115,7 +127,7 @@ def test_the_initial_migration_creates_the_legacy_schema(tmp_path):
     with closing(sqlite3.connect(legacy)) as connection:
         connection.executescript(LEGACY_SCHEMA)
     migrated = f"sqlite:///{tmp_path / 'migrated.db'}"
-    _migrated(migrated)
+    _migrated_to(migrated, "0001")
 
     assert _shape(migrated) == _shape(f"sqlite:///{legacy}")
 
@@ -139,13 +151,13 @@ def test_upgrade_adopts_a_history_created_before_migrations_and_keeps_its_runs(t
         history.upgrade()
         stored = history.latest_run()
 
-    assert stored == EvalRun(
+    assert stored == Run(
         id=run_id,
         timestamp=datetime(2026, 3, 1, 9, 30, 0, 250000, tzinfo=UTC),
         model="qwen2.5:7b",
         prompt_version=2,
         prompt_hash="prompt-hash",
-        dataset_version="dataset-hash",
+        dataset_hash="dataset-hash",
         judge_model=None,
         result_cases=[
             CaseResult(
@@ -161,6 +173,56 @@ def test_upgrade_adopts_a_history_created_before_migrations_and_keeps_its_runs(t
                 input_tokens=300,
                 output_tokens=40,
                 summary_score=3,
+            )
+        ],
+    )
+
+
+def test_upgrade_keeps_the_runs_stored_before_the_dataset_hash_rename(database_url):
+    _migrated_to(database_url, "0001")
+    run_id = uuid.uuid4()
+    with _connection(database_url) as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (id, timestamp, model, prompt_version, prompt_hash, dataset_version, judge_model) "
+                "VALUES (:id, '2026-03-01T09:30:00+00:00', 'qwen2.5:7b', 1, 'prompt-hash', 'dataset-hash', 'judge')"
+            ),
+            {"id": str(run_id)},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO case_results VALUES "
+                "(:run_id, 'account-001', 'account', 'account', 'Expected.', 'Predicted.', :success, 'easy', 90.0, 10, 5, 4)"
+            ),
+            {"run_id": str(run_id), "success": True},
+        )
+
+    with RunHistory(database_url) as history:
+        history.upgrade()
+        stored = history.latest_run()
+
+    assert stored == Run(
+        id=run_id,
+        timestamp=datetime(2026, 3, 1, 9, 30, tzinfo=UTC),
+        model="qwen2.5:7b",
+        prompt_version=1,
+        prompt_hash="prompt-hash",
+        dataset_hash="dataset-hash",
+        judge_model="judge",
+        result_cases=[
+            CaseResult(
+                case_id="account-001",
+                run_id=run_id,
+                expected_category=Category.ACCOUNT,
+                predicted_category=Category.ACCOUNT,
+                expected_summary="Expected.",
+                predicted_summary="Predicted.",
+                success=True,
+                difficulty=Difficulty.EASY,
+                latency_ms=90.0,
+                input_tokens=10,
+                output_tokens=5,
+                summary_score=4,
             )
         ],
     )

@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from ..domain.models import EvalRun
+from ..domain.models import Run
 
 
-def read_baseline(path: str) -> EvalRun:
-    return EvalRun.model_validate_json(Path(path).read_text())
+def read_baseline(path: str) -> Run:
+    return Run.model_validate_json(Path(path).read_text())
 
 
-def write_baseline(run: EvalRun, path: Path) -> None:
+def write_baseline(run: Run, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(run.model_dump_json(indent=2))

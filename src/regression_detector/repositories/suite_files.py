@@ -1,3 +1,5 @@
+"""The prompt and Golden dataset files a Run evaluates."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,30 +10,26 @@ from yaml import safe_load
 from ..domain.models import Dataset, DatasetCase, PromptConfig
 
 
-def file_hash(ruta: str) -> str:
-    """Versión de un artefacto = hash de su contenido exacto.
+def file_hash(path: str) -> str:
+    """The hash of a file's exact content, which identifies the file.
 
-    A diferencia de un campo de versión manual, no se puede olvidar ni mentir:
-    cambiar una coma cambia el hash (lección del demo A, donde el prompt
-    cambió y el campo `version` manual siguió diciendo 1).
+    Unlike a version written by hand, it can't be forgotten or wrong: changing
+    one comma changes it. A prompt once changed while its declared `version`
+    still said 1.
     """
-    return hashlib.sha256(Path(ruta).read_bytes()).hexdigest()
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def load_prompt(ruta: str) -> PromptConfig:
-    with open(ruta) as f:
-        raw = safe_load(f)
-    return PromptConfig(**raw, hash=file_hash(ruta))
+def load_prompt(path: str) -> PromptConfig:
+    with open(path) as file:
+        raw = safe_load(file)
+    return PromptConfig(**raw, hash=file_hash(path))
 
 
-def load_dataset(ruta: str) -> Dataset:
+def load_dataset(path: str) -> Dataset:
     cases: list[DatasetCase] = []
-    with open(ruta) as f:
-        for line in f:
+    with open(path) as file:
+        for line in file:
             if line.strip():
                 cases.append(DatasetCase.model_validate_json(line))
-    return Dataset(hash=file_hash(ruta), cases=cases)
-
-
-# Alias retrocompatible con scripts anteriores
-get_hash_from_dataset = file_hash
+    return Dataset(hash=file_hash(path), cases=cases)

@@ -1,11 +1,11 @@
-"""Fixtures compartidas: fábricas de runs sintéticos, sin tocar ningún LLM."""
+"""Shared fixtures: factories of synthetic Runs, which never touch an LLM."""
 
 import uuid
 from datetime import UTC, datetime
 
 import pytest
 
-from regression_detector.domain.models import CaseResult, Category, Difficulty, EvalRun
+from regression_detector.domain.models import CaseResult, Category, Difficulty, Run
 
 
 def make_case(
@@ -21,8 +21,8 @@ def make_case(
         run_id=run_id,
         expected_category=expected,
         predicted_category=predicted,
-        expected_summary="resumen esperado",
-        predicted_summary="resumen predicho",
+        expected_summary="Expected summary.",
+        predicted_summary="Predicted summary.",
         success=(expected == predicted),
         difficulty=difficulty,
         latency_ms=100.0,
@@ -34,20 +34,20 @@ def make_case(
 
 def make_run(
     outcomes: dict[str, tuple[Category, Category]],
-    dataset_version="hash-dataset",
+    dataset_hash="hash-dataset",
     prompt_version=1,
     prompt_hash="hash-prompt",
     model="test-model",
-) -> EvalRun:
+) -> Run:
     """outcomes: {case_id: (expected, predicted)}"""
     run_id = uuid.uuid4()
-    return EvalRun(
+    return Run(
         id=run_id,
         timestamp=datetime.now(UTC),
         model=model,
         prompt_version=prompt_version,
         prompt_hash=prompt_hash,
-        dataset_version=dataset_version,
+        dataset_hash=dataset_hash,
         result_cases=[make_case(run_id, cid, exp, pred) for cid, (exp, pred) in outcomes.items()],
     )
 

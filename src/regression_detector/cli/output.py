@@ -211,8 +211,8 @@ class _TextGateObserver:
             return
         if outcome.comparison is None:
             self._console.print(
-                f"The Golden dataset changed since the Baseline ({outcome.baseline.dataset_version[:12]} → "
-                f"{outcome.candidate.dataset_version[:12]}), so the Runs can't be compared.",
+                f"The Golden dataset changed since the Baseline ({outcome.baseline.dataset_hash[:12]} → "
+                f"{outcome.candidate.dataset_hash[:12]}), so the Runs can't be compared.",
                 style="yellow",
             )
             return
@@ -253,7 +253,7 @@ class _TextGateObserver:
             f"Prompt:         v{baseline.prompt_version} ({baseline.prompt_hash[:12]}) → "
             f"v{candidate.prompt_version} ({candidate.prompt_hash[:12]})"
         )
-        self._console.print(f"Golden dataset: {candidate.dataset_version[:12]} (unchanged)")
+        self._console.print(f"Golden dataset: {candidate.dataset_hash[:12]} (unchanged)")
         self._console.print()
 
         trend = "red" if diff.global_delta < 0 else "green" if diff.global_delta > 0 else ""
@@ -266,7 +266,7 @@ class _TextGateObserver:
             self._console.print(f"Mean summary score (Judge): {diff.summary_score_delta:+.2f} of 5")
         self._console.print()
 
-        for title, cases in (("Regressions", diff.regressions_list), ("Improvements", diff.improvements_list)):
+        for title, cases in (("Regressions", diff.regressions), ("Improvements", diff.improvements)):
             if not cases:
                 self._console.print(f"{title}: none")
                 continue
@@ -274,10 +274,10 @@ class _TextGateObserver:
             table = _table(["Case", "Expected", "Baseline", "Candidate"])
             for case in cases:
                 table.add_row(
-                    case.current.case_id,
-                    case.current.expected_category,
-                    case.prev.predicted_category,
-                    case.current.predicted_category,
+                    case.candidate.case_id,
+                    case.candidate.expected_category,
+                    case.baseline.predicted_category,
+                    case.candidate.predicted_category,
                 )
             self._console.print(table)
         self._console.print()
@@ -341,16 +341,16 @@ def _comparison_document(comparison: Comparison) -> dict[str, Any]:
         "accuracy_delta": diff.global_delta,
         "summary_score_delta": diff.summary_score_delta,
         "delta_per_category": diff.delta_per_category,
-        "regressions": [_flipped_case_document(case) for case in diff.regressions_list],
-        "improvements": [_flipped_case_document(case) for case in diff.improvements_list],
+        "regressions": [_flipped_case_document(case) for case in diff.regressions],
+        "improvements": [_flipped_case_document(case) for case in diff.improvements],
     }
 
 
 def _flipped_case_document(case: CaseDiff) -> dict[str, str]:
     """A case that passes in one Run and fails in the other, with each Run's prediction."""
     return {
-        "case_id": case.current.case_id,
-        "expected": case.current.expected_category,
-        "baseline": case.prev.predicted_category,
-        "candidate": case.current.predicted_category,
+        "case_id": case.candidate.case_id,
+        "expected": case.candidate.expected_category,
+        "baseline": case.baseline.predicted_category,
+        "candidate": case.candidate.predicted_category,
     }

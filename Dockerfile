@@ -1,5 +1,6 @@
-# Empaqueta el runner + dataset + prompts + reporting. El LLM NO va dentro:
-# el contenedor habla con un Ollama externo vía LLM__OLLAMA_HOST (12-factor).
+# Packages the detector with the Golden dataset, the prompts and the Baseline.
+# The LLM stays outside: the container talks to an external Ollama through
+# LLM__OLLAMA_HOST (12-factor).
 #
 #   docker build -t regression-detector .
 #   docker run --rm -v "$PWD/results:/app/results" regression-detector db upgrade
@@ -16,12 +17,12 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1
 
-# Capa de dependencias primero: cambia poco, así el rebuild diario solo
-# rehace las capas de código (cacheo de capas)
+# The dependencies first: they change rarely, so a rebuild after a code change
+# reuses their cached layer
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev
 
-# Ahora el código y los artefactos versionados
+# Then the code and the versioned files
 COPY src/ src/
 COPY migrations/ migrations/
 COPY prompts/ prompts/
