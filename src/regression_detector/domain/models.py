@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 # ======= PROMPT ENTITY ===============
@@ -33,18 +33,6 @@ class Category(StrEnum):
     ACCOUNT = "account"
     GENERAL = "general"
 
-    @staticmethod
-    def label_es(category: Category) -> str:
-        return LABEL_ES[category]
-
-
-LABEL_ES: dict[Category, str] = {
-    Category.BILLING: "facturación",
-    Category.TECHNICAL: "técnico",
-    Category.ACCOUNT: "cuenta",
-    Category.GENERAL: "general",
-}
-
 
 class ClassifierOutput(BaseModel):
     category: Category
@@ -55,7 +43,7 @@ class ClassifierOutput(BaseModel):
 
 
 # ======= MESSAGES ============
-class Messages(TypedDict):
+class Message(TypedDict):
     role: str
     content: str
 
@@ -85,7 +73,8 @@ class DatasetCase(BaseModel):
     email: str
     expected_category: Category
     expected_summary: str
-    expected_difficulty: Difficulty
+    # The Golden dataset names it expected_difficulty until M4 rewrites it
+    difficulty: Difficulty = Field(validation_alias=AliasChoices("difficulty", "expected_difficulty"))
     notes: str = ""
 
 
@@ -122,13 +111,15 @@ class CaseResult(BaseModel):
     summary_score: int | None = None
 
 
-class EvalRun(BaseModel):
+class Run(BaseModel):
     id: UUID
     timestamp: datetime
     model: str
     prompt_version: int
     prompt_hash: str
-    dataset_version: str
+    # The Golden dataset's Dataset.hash. Baselines written before the rename call it
+    # dataset_version, as the committed one does until its next Promotion
+    dataset_hash: str = Field(validation_alias=AliasChoices("dataset_hash", "dataset_version"))
     judge_model: str | None = None
     result_cases: list[CaseResult]
 
@@ -138,13 +129,15 @@ class EvalRun(BaseModel):
 
 # ========== DIFF RESULT ================
 class CaseDiff(BaseModel):
-    prev: CaseResult
-    current: CaseResult
+    """One case that flipped between the Baseline and the Candidate run, with each Run's result."""
+
+    baseline: CaseResult
+    candidate: CaseResult
 
 
 class RunDiff(BaseModel):
-    regressions_list: list[CaseDiff]
-    improvements_list: list[CaseDiff]
+    regressions: list[CaseDiff]
+    improvements: list[CaseDiff]
     global_delta: float
     delta_per_category: dict[Category, float]
     summary_score_delta: float | None = None

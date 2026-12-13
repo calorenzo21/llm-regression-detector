@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from ..clients.llm import LLMClient, LLMResponse
 from ..domain.classifier import get_messages
 from ..domain.judge import verdict_messages
-from ..domain.models import CaseResult, ClassifierOutput, Dataset, EvalRun, JudgeVerdict, PromptConfig
+from ..domain.models import CaseResult, ClassifierOutput, Dataset, JudgeVerdict, PromptConfig, Run
 from ..exceptions import InvalidOutputError
 from .summaries import CaseProgress
 
@@ -37,7 +37,7 @@ async def evaluate_variant(
     llm: LLMClient,
     judge: LLMClient | None = None,
     on_case: Callable[[CaseProgress], None] | None = None,
-) -> EvalRun:
+) -> Run:
     """Run the classifier over the whole Golden dataset and return the Run.
 
     The Run is built entirely in memory and storing it is the caller's
@@ -70,7 +70,7 @@ async def evaluate_variant(
                 expected_summary=c.expected_summary,
                 predicted_summary=resp.summary,
                 success=(resp.category == c.expected_category),
-                difficulty=c.expected_difficulty,
+                difficulty=c.difficulty,
                 latency_ms=stats.latency_ms,
                 input_tokens=stats.input_tokens,
                 output_tokens=stats.output_tokens,
@@ -80,13 +80,13 @@ async def evaluate_variant(
         if on_case is not None:
             on_case(CaseProgress(index=i, total=len(dataset.cases), case_id=c.id, success=result_cases[-1].success))
 
-    return EvalRun(
+    return Run(
         id=run_id,
         timestamp=datetime.now(UTC),
         model=llm.model,
         prompt_version=prompt_config.version,
         prompt_hash=prompt_config.hash,
-        dataset_version=dataset.hash,
+        dataset_hash=dataset.hash,
         judge_model=judge.model if judge is not None else None,
         result_cases=result_cases,
     )

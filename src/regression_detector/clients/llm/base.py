@@ -7,7 +7,7 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from ...domain.models import CallStats, Messages
+from ...domain.models import CallStats, Message
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class LLMClient(ABC):
     model: str
 
     @abstractmethod
-    async def complete[T: BaseModel](self, messages: Sequence[Messages], output_schema: type[T]) -> LLMResponse[T]:
+    async def complete[T: BaseModel](self, messages: Sequence[Message], output_schema: type[T]) -> LLMResponse[T]:
         """Answer the conversation with an instance of `output_schema`.
 
         Raises InvalidOutputError when the answer does not parse into the

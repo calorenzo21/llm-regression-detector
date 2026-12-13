@@ -12,7 +12,7 @@ aprobado ese deploy. Este no.
 
 ```
 prompts/*.yaml ──┐
-                 ├─> runner ──> EvalRun ──> SQLite ──┐
+                 ├─> runner ──>   Run   ──> SQLite ──┐
 data/*.jsonl ────┘   (40 casos, temp=0)              ├─> diff ──> status ──> reporte HTML
                                                      │            (ok/warn/critical)  + Slack
                                     run anterior ────┘            + exit code (gate de CI)

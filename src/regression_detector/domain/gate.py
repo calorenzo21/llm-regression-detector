@@ -15,16 +15,16 @@ class Thresholds:
 
 
 def classify_status(diff: RunDiff, thresholds: Thresholds) -> GateStatus:
-    """Política de severidad de un diff.
+    """The Gate status of a diff.
 
-    Reglas (en orden de prioridad):
-    1. CRITICAL si el delta global cae más que `critical`.
-    2. CRITICAL si UNA categoría cae más que `category_critical` — un delta
-       global positivo puede esconder el colapso de una categoría entera
-       (lección del demo A: +2.5 global con general en -40).
-    3. WARNING si el delta global cae más que `warning`.
-    4. WARNING si hay CUALQUIER regresión, aunque el neto sea positivo (churn).
-    5. OK en el resto.
+    The rules, in order of precedence:
+    1. CRITICAL when overall accuracy drops by `critical` or more.
+    2. CRITICAL when one category drops by `category_critical` or more: a
+       Category collapse, which a rise in overall accuracy can hide (one demo
+       rose 2.5 points overall while general fell 40).
+    3. WARNING when overall accuracy drops by `warning` or more.
+    4. WARNING on any Regression, even when the net delta is positive (Churn).
+    5. OK otherwise.
     """
     t = thresholds
 
@@ -34,6 +34,6 @@ def classify_status(diff: RunDiff, thresholds: Thresholds) -> GateStatus:
         return GateStatus.CRITICAL
     if diff.global_delta <= -t.warning:
         return GateStatus.WARNING
-    if diff.regressions_list:
+    if diff.regressions:
         return GateStatus.WARNING
     return GateStatus.OK

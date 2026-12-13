@@ -5,7 +5,7 @@ from html import escape
 from pathlib import Path
 
 from ..domain.metrics import accuracy, avg_summary_score
-from ..domain.models import CaseDiff, Category, Dataset, Difficulty, EvalRun, GateStatus, RunDiff, RunSummary
+from ..domain.models import CaseDiff, Category, Dataset, Difficulty, GateStatus, Run, RunDiff, RunSummary
 
 REPORTS_DIR = "reports"
 
@@ -15,68 +15,79 @@ _BANNER = {
     GateStatus.CRITICAL: ("🚨 CRITICAL", "#cf222e"),
 }
 
+_CASE_HEADER = (
+    "<tr><th>Case</th><th>Email</th><th>Expected</th><th>Baseline</th><th>Candidate</th>"
+    "<th>Baseline summary</th><th>Candidate summary</th></tr>"
+)
 
-def _case_rows(pairs: list[CaseDiff], dataset: Dataset | None, current: EvalRun) -> str:
+
+def _case_rows(flipped: list[CaseDiff], dataset: Dataset | None, candidate: Run) -> str:
     emails: dict[str, str] = {}
-    if dataset is not None and dataset.hash == current.dataset_version:
-        emails = {c.id: c.email for c in dataset.cases}
+    if dataset is not None and dataset.hash == candidate.dataset_hash:
+        emails = {dataset_case.id: dataset_case.email for dataset_case in dataset.cases}
     rows = []
-    for cd in pairs:
-        email = escape(emails.get(cd.current.case_id, "—")[:180])
+    for case in flipped:
+        email = escape(emails.get(case.candidate.case_id, "—")[:180])
         rows.append(
-            f"<tr><td><code>{escape(cd.current.case_id)}</code></td>"
+            f"<tr><td><code>{escape(case.candidate.case_id)}</code></td>"
             f"<td class='email'>{email}</td>"
-            f"<td>{cd.current.expected_category}</td>"
-            f"<td>{cd.prev.predicted_category}</td>"
-            f"<td>{cd.current.predicted_category}</td>"
-            f"<td class='email'>{escape(cd.prev.predicted_summary[:140])}</td>"
-            f"<td class='email'>{escape(cd.current.predicted_summary[:140])}</td></tr>"
+            f"<td>{case.candidate.expected_category}</td>"
+            f"<td>{case.baseline.predicted_category}</td>"
+            f"<td>{case.candidate.predicted_category}</td>"
+            f"<td class='email'>{escape(case.baseline.predicted_summary[:140])}</td>"
+            f"<td class='email'>{escape(case.candidate.predicted_summary[:140])}</td></tr>"
         )
-    return "\n".join(rows) or "<tr><td colspan='7'>(ninguno)</td></tr>"
+    return "\n".join(rows) or "<tr><td colspan='7'>(none)</td></tr>"
 
 
-def _scorecard_rows(previous: EvalRun, current: EvalRun) -> str:
-    rows = []
-
-    def row(label: str, prev: float, curr: float) -> str:
-        delta = curr - prev
+def _scorecard_rows(baseline: Run, candidate: Run) -> str:
+    def row(label: str, baseline_accuracy: float, candidate_accuracy: float) -> str:
+        delta = candidate_accuracy - baseline_accuracy
         color = "#cf222e" if delta < 0 else "#1a7f37" if delta > 0 else "#57606a"
         return (
-            f"<tr><td>{label}</td><td>{prev:.2%}</td><td>{curr:.2%}</td>"
+            f"<tr><td>{label}</td><td>{baseline_accuracy:.2%}</td><td>{candidate_accuracy:.2%}</td>"
             f"<td style='color:{color};font-weight:600'>{delta * 100:+.2f} pts</td></tr>"
         )
 
-    rows.append(row("<b>Global</b>", accuracy(previous.result_cases), accuracy(current.result_cases)))
-    for cat in Category:
+    rows = [row("<b>Overall</b>", accuracy(baseline.result_cases), accuracy(candidate.result_cases))]
+    for category in Category:
         rows.append(
-            row(f"categoría · {cat}", accuracy(previous.result_cases, category=cat), accuracy(current.result_cases, category=cat))
+            row(
+                f"category · {category}",
+                accuracy(baseline.result_cases, category=category),
+                accuracy(candidate.result_cases, category=category),
+            )
         )
-    for d in Difficulty:
+    for difficulty in Difficulty:
         rows.append(
-            row(f"dificultad · {d}", accuracy(previous.result_cases, difficulty=d), accuracy(current.result_cases, difficulty=d))
+            row(
+                f"difficulty · {difficulty}",
+                accuracy(baseline.result_cases, difficulty=difficulty),
+                accuracy(candidate.result_cases, difficulty=difficulty),
+            )
         )
     return "\n".join(rows)
 
 
 def _trend_bars(summaries: list[RunSummary]) -> str:
     if not summaries:
-        return "<p>(sin historial suficiente)</p>"
+        return "<p>(no stored Runs)</p>"
     bars = []
-    for s in summaries:
-        acc = s.accuracy or 0
-        fecha = f"{s.timestamp:%Y-%m-%d %H:%M}"
+    for summary in summaries:
+        run_accuracy = summary.accuracy or 0
         bars.append(
             "<div class='bar-row'>"
-            f"<span class='bar-label'>{fecha} · v{s.prompt_version} · {escape(s.model)}</span>"
-            f"<div class='bar-track'><div class='bar' style='width:{acc * 100:.1f}%'></div></div>"
-            f"<span class='bar-value'>{acc:.1%}</span></div>"
+            f"<span class='bar-label'>{summary.timestamp:%Y-%m-%d %H:%M} · v{summary.prompt_version} · "
+            f"{escape(summary.model)}</span>"
+            f"<div class='bar-track'><div class='bar' style='width:{run_accuracy * 100:.1f}%'></div></div>"
+            f"<span class='bar-value'>{run_accuracy:.1%}</span></div>"
         )
     return "\n".join(bars)
 
 
 def generate_html_report(
-    previous: EvalRun,
-    current: EvalRun,
+    baseline: Run,
+    candidate: Run,
     diff: RunDiff,
     status: GateStatus,
     trend: list[RunSummary],
@@ -86,31 +97,31 @@ def generate_html_report(
 ) -> Path:
     banner_text, banner_color = _BANNER[status]
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    drift_detected, moving_avg = drift
+    drift_detected, moving_average = drift
     drift_html = (
-        f"<p class='drift-bad'>⚠️ Slow drift: la media móvil ({moving_avg:.2%}) cayó bajo el umbral.</p>"
+        f"<p class='drift-bad'>⚠️ Drift detected: the moving average ({moving_average:.2%}) fell below its threshold.</p>"
         if drift_detected
         else (
-            f"<p>Media móvil: {moving_avg:.2%} — sin deriva.</p>"
-            if moving_avg is not None
-            else "<p>(aún no hay ventana completa para evaluar drift)</p>"
+            f"<p>Moving average: {moving_average:.2%}, no drift.</p>"
+            if moving_average is not None
+            else "<p>(not enough stored Runs yet to check drift)</p>"
         )
     )
     judge_html = ""
-    prev_score = avg_summary_score(previous.result_cases)
-    curr_score = avg_summary_score(current.result_cases)
-    if prev_score is not None and curr_score is not None:
+    baseline_score = avg_summary_score(baseline.result_cases)
+    candidate_score = avg_summary_score(candidate.result_cases)
+    if baseline_score is not None and candidate_score is not None:
         judge_html = (
-            f"<p><b>Calidad del resumen (judge 1-5):</b> "
-            f"{prev_score:.2f} → {curr_score:.2f} "
-            f"(Δ {curr_score - prev_score:+.2f})</p>"
+            f"<p><b>Mean summary score (Judge, 1 to 5):</b> "
+            f"{baseline_score:.2f} → {candidate_score:.2f} "
+            f"(Δ {candidate_score - baseline_score:+.2f})</p>"
         )
 
     html = f"""<!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Eval diff — {current.timestamp.strftime("%Y-%m-%d %H:%M")}</title>
+<title>Regression gate — {candidate.timestamp.strftime("%Y-%m-%d %H:%M")}</title>
 <style>
   body {{ font-family: -apple-system, 'Segoe UI', sans-serif; margin: 2rem auto; max-width: 1080px;
          color: #1f2328; padding: 0 1rem; }}
@@ -132,48 +143,46 @@ def generate_html_report(
 </style>
 </head>
 <body>
-<div class="banner">{banner_text} — Δ global {diff.global_delta * 100:+.2f} pts</div>
+<div class="banner">{banner_text} — overall Δ {diff.global_delta * 100:+.2f} pts</div>
 
-<h2>Qué cambió</h2>
+<h2>What changed</h2>
 <table class="meta">
-  <tr><td>Modelo</td><td>{escape(previous.model)} → {escape(current.model)}</td></tr>
-  <tr><td>Prompt</td><td>v{previous.prompt_version} (<code>{previous.prompt_hash[:12]}</code>) →
-      v{current.prompt_version} (<code>{current.prompt_hash[:12]}</code>)</td></tr>
-  <tr><td>Dataset</td><td><code>{current.dataset_version[:12]}</code> (idéntico en ambos runs)</td></tr>
-  <tr><td>Runs</td><td>{previous.timestamp:%Y-%m-%d %H:%M} → {current.timestamp:%Y-%m-%d %H:%M} UTC</td></tr>
+  <tr><td>Model</td><td>{escape(baseline.model)} → {escape(candidate.model)}</td></tr>
+  <tr><td>Prompt</td><td>v{baseline.prompt_version} (<code>{baseline.prompt_hash[:12]}</code>) →
+      v{candidate.prompt_version} (<code>{candidate.prompt_hash[:12]}</code>)</td></tr>
+  <tr><td>Golden dataset</td><td><code>{candidate.dataset_hash[:12]}</code> (the same in both Runs)</td></tr>
+  <tr><td>Runs</td><td>{baseline.timestamp:%Y-%m-%d %H:%M} → {candidate.timestamp:%Y-%m-%d %H:%M} UTC</td></tr>
 </table>
 {judge_html}
 
 <h2>Scorecard</h2>
 <table>
-  <tr><th>Segmento</th><th>Anterior</th><th>Actual</th><th>Δ</th></tr>
-  {_scorecard_rows(previous, current)}
+  <tr><th>Segment</th><th>Baseline</th><th>Candidate</th><th>Δ</th></tr>
+  {_scorecard_rows(baseline, candidate)}
 </table>
 
-<h2>🔴 Regresiones ({len(diff.regressions_list)})</h2>
+<h2>🔴 Regressions ({len(diff.regressions)})</h2>
 <table>
-  <tr><th>Caso</th><th>Email</th><th>Esperado</th><th>Antes</th><th>Ahora</th>
-      <th>Resumen antes</th><th>Resumen ahora</th></tr>
-  {_case_rows(diff.regressions_list, dataset, current)}
+  {_CASE_HEADER}
+  {_case_rows(diff.regressions, dataset, candidate)}
 </table>
 
-<h2>🟢 Mejoras ({len(diff.improvements_list)})</h2>
+<h2>🟢 Improvements ({len(diff.improvements)})</h2>
 <table>
-  <tr><th>Caso</th><th>Email</th><th>Esperado</th><th>Antes</th><th>Ahora</th>
-      <th>Resumen antes</th><th>Resumen ahora</th></tr>
-  {_case_rows(diff.improvements_list, dataset, current)}
+  {_CASE_HEADER}
+  {_case_rows(diff.improvements, dataset, candidate)}
 </table>
 
-<h2>Tendencia (últimos {len(trend)} runs)</h2>
+<h2>Trend{f" (last {len(trend)} Runs)" if trend else ""}</h2>
 {_trend_bars(trend)}
 {drift_html}
 
-<p style="color:#57606a;font-size:.8rem;margin-top:2rem">Generado {generated} · regression-detector</p>
+<p style="color:#57606a;font-size:.8rem;margin-top:2rem">Generated {generated} · regression-detector</p>
 </body>
 </html>"""
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"eval-report-{current.timestamp.strftime('%Y%m%d-%H%M%S')}.html"
+    path = out / f"eval-report-{candidate.timestamp.strftime('%Y%m%d-%H%M%S')}.html"
     path.write_text(html, encoding="utf-8")
     return path

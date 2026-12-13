@@ -7,7 +7,7 @@ from time import perf_counter
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from ...domain.models import CallStats, Messages
+from ...domain.models import CallStats, Message
 from ...exceptions import InvalidOutputError, LLMTransportError
 from .base import LLMClient, LLMResponse
 
@@ -39,7 +39,7 @@ class OllamaClient(LLMClient):
         # httpx bounds each phase of a request; _post_chat also bounds the whole call
         self._http = httpx.AsyncClient(base_url=host, timeout=timeout_seconds, transport=transport)
 
-    async def complete[T: BaseModel](self, messages: Sequence[Messages], output_schema: type[T]) -> LLMResponse[T]:
+    async def complete[T: BaseModel](self, messages: Sequence[Message], output_schema: type[T]) -> LLMResponse[T]:
         start = perf_counter()
         response = await self._post_chat(
             {

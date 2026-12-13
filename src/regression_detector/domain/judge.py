@@ -1,15 +1,16 @@
-"""LLM-as-judge: puntúa la relevancia del resumen generado (1-5).
+"""The Judge: grades how well a predicted summary captures the email, from 1 to 5.
 
-La categoría se puntúa con match exacto (binario), pero un resumen no admite
-igualdad exacta: "pide un reembolso" y "solicita la devolución" son el mismo
-resumen. Un LLM con rúbrica convierte ese juicio difuso en un número.
+The category is scored by exact match, but two summaries can say the same
+thing in different words ("asks for a refund", "wants their money back"). An
+LLM with a rubric turns that fuzzy judgement into a number.
 
-Sesgo conocido: por defecto el judge es el mismo modelo que clasifica
-(self-preference). Mitigación disponible vía JUDGE__MODEL en el entorno.
+Known bias: by default the Judge is the model that classifies, which favours
+its own wording. JUDGE__MODEL in the environment sets another model.
 """
 
-from .models import Messages
+from .models import Message
 
+# In Spanish, like the Golden dataset it grades: M4 translates both, with the labels below
 RUBRIC = """Eres un evaluador estricto de resúmenes de emails de soporte al cliente.
 
 Recibirás el EMAIL original, un RESUMEN DE REFERENCIA escrito por un humano y un
@@ -27,11 +28,11 @@ Reglas:
 - Sé conciso en el razonamiento (una frase)."""
 
 
-def verdict_messages(email: str, reference_summary: str, predicted_summary: str) -> list[Messages]:
+def verdict_messages(email: str, reference_summary: str, predicted_summary: str) -> list[Message]:
     """The conversation that asks the Judge for a JudgeVerdict on `predicted_summary`."""
     return [
-        Messages(role="system", content=RUBRIC),
-        Messages(
+        Message(role="system", content=RUBRIC),
+        Message(
             role="user",
             content=(
                 f"EMAIL:\n{email}\n\nRESUMEN DE REFERENCIA:\n{reference_summary}\n\nRESUMEN A EVALUAR:\n{predicted_summary}"

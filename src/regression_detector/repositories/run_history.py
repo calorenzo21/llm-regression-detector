@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..db import migrations
 from ..db.engine import make_engine
 from ..db.tables import CaseResultRow, RunRow
-from ..domain.models import CaseResult, EvalRun, RunSummary
+from ..domain.models import CaseResult, Run, RunSummary
 from ..exceptions import RunHistoryError, RunHistoryNotMigratedError
 
 
@@ -53,12 +53,12 @@ class RunHistory:
         self._at_latest_migration = True
         return revision
 
-    def save(self, run: EvalRun) -> None:
+    def save(self, run: Run) -> None:
         """Store `run` with its case results, all or nothing."""
         with self._session() as session:
             session.add(_to_row(run))
 
-    def latest_run(self) -> EvalRun | None:
+    def latest_run(self) -> Run | None:
         """The most recent stored Run, or None when none is stored."""
         with self._session() as session:
             row = session.scalars(
@@ -93,7 +93,7 @@ class RunHistory:
             rows = session.execute(statement).mappings().all()
         return [RunSummary.model_validate(dict(row)) for row in reversed(rows)]
 
-    def find_prompt_hash_conflict(self, run: EvalRun) -> str | None:
+    def find_prompt_hash_conflict(self, run: Run) -> str | None:
         """The content hash of a stored Run whose prompt has `run`'s version but other content, if any.
 
         A prompt edited without bumping its version would otherwise look unchanged.
@@ -140,28 +140,28 @@ class RunHistory:
             raise RunHistoryError(f"Run history at {self._url} failed: {error.orig}") from error
 
 
-def _to_row(run: EvalRun) -> RunRow:
+def _to_row(run: Run) -> RunRow:
     return RunRow(
         id=str(run.id),
         timestamp=run.timestamp.isoformat(),
         model=run.model,
         prompt_version=run.prompt_version,
         prompt_hash=run.prompt_hash,
-        dataset_version=run.dataset_version,
+        dataset_hash=run.dataset_hash,
         judge_model=run.judge_model,
         case_results=[CaseResultRow(**case.model_dump(mode="json")) for case in run.result_cases],
     )
 
 
-def _to_run(row: RunRow) -> EvalRun:
-    return EvalRun.model_validate(
+def _to_run(row: RunRow) -> Run:
+    return Run.model_validate(
         {
             "id": row.id,
             "timestamp": row.timestamp,
             "model": row.model,
             "prompt_version": row.prompt_version,
             "prompt_hash": row.prompt_hash,
-            "dataset_version": row.dataset_version,
+            "dataset_hash": row.dataset_hash,
             "judge_model": row.judge_model,
             "result_cases": [CaseResult.model_validate(case, from_attributes=True) for case in row.case_results],
         }

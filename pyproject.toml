@@ -1,7 +1,7 @@
 [project]
 name = "regression-detector"
 version = "0.1.0"
-description = "Model Regression Detection System — CI/CD para comportamiento de LLMs"
+description = "Model Regression Detection System: CI/CD for LLM behaviour"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",

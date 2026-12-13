@@ -168,8 +168,8 @@ def test_db_upgrade_names_the_revision_it_reached(run_cli):
     text = run_cli("db", "upgrade")
     as_json = run_cli("db", "upgrade", "--format", "json")
 
-    assert "Run history is at the latest migration, 0001." in text.stdout
-    assert json.loads(as_json.stdout) == {"revision": "0001"}
+    assert "Run history is at the latest migration, 0002." in text.stdout
+    assert json.loads(as_json.stdout) == {"revision": "0002"}
 
 
 def test_export_baseline_names_the_file_and_the_run_it_wrote(suite, ollama, run_cli):

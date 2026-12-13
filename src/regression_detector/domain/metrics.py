@@ -1,7 +1,9 @@
-"""Métricas puras sobre resultados de eval. Sin I/O, sin LLM: solo cálculo.
+"""Measures over a Run's case results: accuracy, the Judge's mean score, latency and tokens.
 
-Única definición de accuracy del proyecto: runner, diff y reportes
-importan de aquí (una fórmula, un solo sitio que mantener).
+Pure calculation, with no I/O and no LLM.
+
+The project's only definition of accuracy: evaluation, the diff and the
+reports all import it from here, so there is one formula to maintain.
 """
 
 from dataclasses import dataclass
@@ -39,7 +41,7 @@ def avg_latency_ms(cases: list[CaseResult]) -> float | None:
 
 
 def total_tokens(cases: list[CaseResult]) -> tuple[int, int]:
-    """(input_tokens, output_tokens) totales del run."""
+    """The Run's total (input_tokens, output_tokens)."""
     return (
         sum(c.input_tokens or 0 for c in cases),
         sum(c.output_tokens or 0 for c in cases),
@@ -57,13 +59,14 @@ def detect_drift(
     window: int,
     threshold: float,
 ) -> tuple[bool, float | None]:
-    """Deriva lenta: la media móvil de los últimos `window` runs cae bajo el umbral.
+    """Whether the moving average of the last `window` Runs' accuracy falls below `threshold`.
 
-    Caza la degradación gradual que el diff run-a-run no ve: ningún salto
-    individual dispara alerta, pero la tendencia baja. `accuracies` va en
-    orden cronológico (el más viejo primero).
+    It catches a gradual decline that no single gate sees: each Candidate run
+    stays close enough to its Baseline to pass, but the trend goes down.
+    `accuracies` is in chronological order, the oldest first.
 
-    Devuelve (hay_drift, media_movil) — media None si aún no hay ventana completa.
+    Returns (detected, moving_average); the average is None until there are
+    `window` Runs.
     """
     if len(accuracies) < window:
         return False, None
