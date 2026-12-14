@@ -27,6 +27,10 @@ _Avoid_: grader, evaluator
 The prompt, provider, model and parameters that a **Run** evaluates.
 _Avoid_: config, candidate
 
+**Variant fingerprint**:
+The identity of a **Variant**: a hash of its prompt's content, provider, model and parameters. A **Candidate run** of another fingerprint than its **Baseline**'s needs **Promotion** to pass.
+_Avoid_: prompt version, prompt hash
+
 ## Runs and gating
 
 **Run**:
@@ -62,6 +66,10 @@ A drop in one category's accuracy large enough to block a **Candidate run**, eve
 **Gate status**:
 The outcome of comparing a **Candidate run** with its **Baseline**: ok, warning or critical. It belongs to the comparison; a **Run** alone has none.
 _Avoid_: run status, severity, verdict
+
+**Signal**:
+A gate rule that a comparison triggered, with the value that triggered it: an overall accuracy drop, a **Category collapse** or a **Regression**. The **Gate status** is the most severe status its signals raise.
+_Avoid_: reason, trigger
 
 **Flaky case**:
 A case whose repeats within one **Run** disagree. Unlike **Churn**, it happens inside a single Run.

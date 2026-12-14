@@ -1,5 +1,5 @@
-# Regression gate: when a PR touches the prompts, the dataset or the code, it
-# makes a Run of the latest prompt, compares it with the committed Baseline,
+# Regression gate: when a PR touches the Suites (prompts, Golden dataset) or the
+# code, it makes a Run of the latest prompt, compares it with the committed Baseline,
 # and fails when the Gate status is critical (exit code 2 from
 # compare-baseline). Lint and tests run separately in ci.yml, on every PR.
 #
@@ -11,8 +11,7 @@ name: eval-regression-gate
 on:
   pull_request:
     paths:
-      - 'prompts/**'
-      - 'data/**'
+      - 'suites/**'
       - 'src/**'
       - 'baselines/**'
 
@@ -58,7 +57,7 @@ jobs:
         id: eval
         run: |
           # Convention: evaluate the highest prompt version in the repo
-          PROMPT=$(ls prompts/classifier_v*.yaml | sort -V | tail -1)
+          PROMPT=$(ls suites/email-triage/prompts/classifier_v*.yaml | sort -V | tail -1)
           echo "Evaluating $PROMPT"
           # Without pipefail the step takes tee's exit code and a CRITICAL
           # Gate status passes. tee still writes the output for the PR comment.

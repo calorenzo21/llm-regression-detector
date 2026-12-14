@@ -1,12 +1,16 @@
+"""The files of a Suite directory: suite.yaml, the Golden dataset, the prompts and variant.yaml."""
+
+import re
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
-from regression_detector.domain.models import Difficulty
-from regression_detector.repositories.suite_files import file_hash, load_dataset, load_prompt
+from regression_detector.domain.models import Category, Difficulty
+from regression_detector.domain.suite import Provider, Thresholds
+from regression_detector.exceptions import SuiteFileError, UsageError
+from regression_detector.repositories.suite_files import file_hash, load_dataset, load_prompt, load_suite, load_variant
 
-COMMITTED_DATASET = Path(__file__).parents[2] / "data" / "golden_dataset.jsonl"
+COMMITTED_SUITE = Path(__file__).parents[2] / "suites" / "email-triage"
 
 PROMPT_YAML = """\
 version: 1
@@ -23,6 +27,135 @@ CASE = (
     '{"id": "b-001", "email": "I was charged twice", "expected_category": "billing", '
     '"expected_summary": "A double charge.", "difficulty": "easy", "notes": "n"}'
 )
+
+SUITE_YAML = """\
+name: triage
+categories: [billing, technical]
+scorers:
+  category: exact-match
+thresholds:
+  warning: 2
+  critical: 10
+  category_collapse: 30
+"""
+
+VARIANT_YAML = """\
+prompt: prompts/classifier_v1.yaml
+provider: ollama
+model: qwen2.5:7b
+parameters:
+  temperature: 0.2
+"""
+
+
+@pytest.fixture
+def suite_dir(tmp_path: Path) -> Path:
+    """A valid Suite named triage, which each test breaks in one place."""
+    directory = tmp_path / "triage"
+    (directory / "prompts").mkdir(parents=True)
+    (directory / "suite.yaml").write_text(SUITE_YAML)
+    (directory / "golden_dataset.jsonl").write_text(f"{CASE}\n{CASE.replace('b-001', 't-001').replace('billing', 'technical')}\n")
+    (directory / "prompts" / "classifier_v1.yaml").write_text(PROMPT_YAML)
+    (directory / "variant.yaml").write_text(VARIANT_YAML)
+    return directory
+
+
+def test_a_suite_loads_its_categories_thresholds_and_golden_dataset(suite_dir):
+    suite = load_suite(suite_dir)
+
+    assert suite.name == "triage"
+    assert suite.categories == (Category.BILLING, Category.TECHNICAL)
+    assert suite.thresholds == Thresholds(warning=2, critical=10, category_collapse=30)
+    assert [case.id for case in suite.golden_dataset.cases] == ["b-001", "t-001"]
+
+
+def test_thresholds_default_to_3_8_and_25_points(suite_dir):
+    (suite_dir / "suite.yaml").write_text(SUITE_YAML[: SUITE_YAML.index("thresholds:")])
+
+    assert load_suite(suite_dir).thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
+
+
+def test_a_variant_loads_its_prompt_from_a_path_relative_to_itself(suite_dir):
+    variant = load_variant(suite_dir / "variant.yaml")
+
+    assert (variant.provider, variant.model, variant.parameters.temperature) == (Provider.OLLAMA, "qwen2.5:7b", 0.2)
+    assert variant.prompt_file == "prompts/classifier_v1.yaml"
+    assert variant.prompt.system_prompt == "Classify emails.\n"
+
+
+@pytest.mark.parametrize(
+    ("file", "content", "message"),
+    [
+        ("suite.yaml", "name: [triage", "suite.yaml is not valid YAML"),
+        ("suite.yaml", SUITE_YAML.replace("warning: 2", "warning: 200"), "thresholds.warning"),
+        ("suite.yaml", SUITE_YAML + "repeats: 3\n", "repeats"),
+        ("suite.yaml", SUITE_YAML.replace("[billing, technical]", "[billing, refunds]"), "categories"),
+        ("suite.yaml", SUITE_YAML.replace("exact-match", "fuzzy"), "scorers.category"),
+        ("suite.yaml", SUITE_YAML.replace("name: triage", "name: email-triage"), "names the Suite email-triage"),
+        ("suite.yaml", SUITE_YAML.replace("billing, technical", "technical"), "b-001 expects billing"),
+        ("golden_dataset.jsonl", CASE.replace("billing", "invoices") + "\n", "golden_dataset.jsonl line 1"),
+        ("golden_dataset.jsonl", f"{CASE}\n{CASE}\n", "b-001 appears more than once"),
+        ("golden_dataset.jsonl", "", "has no cases"),
+    ],
+    ids=[
+        "invalid YAML",
+        "threshold out of range",
+        "unknown key",
+        "unknown category",
+        "unknown Scorer",
+        "name of another directory",
+        "case of an undeclared category",
+        "case of an unknown category",
+        "duplicate case id",
+        "empty Golden dataset",
+    ],
+)
+def test_a_malformed_suite_is_a_usage_error_naming_the_problem(suite_dir, file, content, message):
+    (suite_dir / file).write_text(content)
+
+    with pytest.raises(SuiteFileError, match=re.escape(message)) as raised:
+        load_suite(suite_dir)
+
+    assert isinstance(raised.value, UsageError)
+
+
+def test_a_directory_without_suite_yaml_is_no_suite(tmp_path):
+    with pytest.raises(SuiteFileError, match=re.escape("suite.yaml")):
+        load_suite(tmp_path / "missing")
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (VARIANT_YAML.replace("ollama", "openai"), "provider"),
+        (VARIANT_YAML.replace("temperature", "top_k"), "parameters.top_k"),
+        (VARIANT_YAML.replace("classifier_v1", "classifier_v9"), "classifier_v9.yaml"),
+        ("prompt: prompts/classifier_v1.yaml\n", "model"),
+    ],
+    ids=["unknown provider", "unknown parameter", "missing prompt file", "no model"],
+)
+def test_a_malformed_variant_is_a_usage_error_naming_the_problem(suite_dir, content, message):
+    (suite_dir / "variant.yaml").write_text(content)
+
+    with pytest.raises(SuiteFileError, match=re.escape(message)):
+        load_variant(suite_dir / "variant.yaml")
+
+
+def test_a_malformed_prompt_is_a_usage_error(suite_dir):
+    (suite_dir / "prompts" / "classifier_v1.yaml").write_text("system_prompt: [unclosed")
+
+    with pytest.raises(SuiteFileError, match=re.escape("classifier_v1.yaml")):
+        load_variant(suite_dir / "variant.yaml")
+
+
+def test_the_committed_email_triage_suite_and_variant_load():
+    suite = load_suite(COMMITTED_SUITE)
+    variant = load_variant(COMMITTED_SUITE / "variant.yaml")
+
+    assert suite.name == "email-triage"
+    assert len(suite.golden_dataset.cases) == 40
+    assert suite.thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
+    assert variant.prompt_file == "prompts/classifier_v1.yaml"
 
 
 def test_a_loaded_prompt_carries_its_hash(tmp_path):
@@ -52,7 +185,7 @@ def test_load_dataset_skips_blank_lines(tmp_path):
 def test_load_dataset_fails_loudly_on_an_unknown_category(tmp_path):
     path = tmp_path / "d.jsonl"
     path.write_text(CASE.replace("billing", "invoices") + "\n")
-    with pytest.raises(ValidationError):
+    with pytest.raises(SuiteFileError, match=re.escape("d.jsonl line 1")):
         load_dataset(str(path))
 
 
@@ -61,7 +194,3 @@ def test_a_case_reads_its_difficulty_from_expected_difficulty(tmp_path):
     path.write_text(CASE.replace('"difficulty": "easy"', '"expected_difficulty": "hard"') + "\n")
     [case] = load_dataset(str(path)).cases
     assert case.difficulty is Difficulty.HARD
-
-
-def test_the_committed_golden_dataset_loads():
-    assert load_dataset(str(COMMITTED_DATASET)).cases

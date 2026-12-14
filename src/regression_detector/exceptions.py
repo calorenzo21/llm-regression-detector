@@ -10,8 +10,16 @@ class RegressionDetectorError(Exception):
     """Root of every error the project raises on purpose."""
 
 
-class ConfigurationError(RegressionDetectorError):
+class UsageError(RegressionDetectorError):
+    """The command can't run as asked: the fix is in its arguments, the settings or the Suite's files."""
+
+
+class ConfigurationError(UsageError):
     """The settings are invalid, so nothing can start."""
+
+
+class SuiteFileError(UsageError):
+    """A Suite's file is missing or malformed: its suite.yaml, Golden dataset, prompt, variant.yaml or Baseline."""
 
 
 class InvalidOutputError(RegressionDetectorError):
@@ -24,6 +32,10 @@ class InfrastructureError(RegressionDetectorError):
 
 class LLMTransportError(InfrastructureError):
     """The LLM provider could not be reached, or refused the call."""
+
+
+class ReportError(InfrastructureError):
+    """A report could not be written where it was asked for."""
 
 
 class NotificationError(InfrastructureError):

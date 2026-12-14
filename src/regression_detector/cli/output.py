@@ -17,6 +17,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..services import (
+    BaselineComparison,
     CaseDiff,
     CaseProgress,
     Comparison,
@@ -26,8 +27,13 @@ from ..services import (
     GateOutcome,
     GateStatus,
     GateSummary,
+    PromotionReason,
     RunMetrics,
+    RunRecord,
     RunSummary,
+    SuiteEvaluationStart,
+    SuiteGateObserver,
+    SuiteGateSummary,
     WrittenBaseline,
 )
 
@@ -52,6 +58,12 @@ class Output(Protocol):
 
     def gate(self, summary: GateSummary, slack_configured: bool) -> None:
         """Show what the gate did, once it is done."""
+
+    def suite_gate_observer(self) -> SuiteGateObserver:
+        """What follows a Suite's gate while it evaluates."""
+
+    def suite_gate(self, summary: SuiteGateSummary) -> None:
+        """Show what gating a Suite found, once it is done."""
 
     def history(self, runs: list[RunSummary]) -> None: ...
 
@@ -97,6 +109,28 @@ class TextOutput:
             )
         if summary.saved:
             self._console.print("Run saved to Run history.")
+
+    def suite_gate_observer(self) -> SuiteGateObserver:
+        return _TextSuiteGateObserver(self._console)
+
+    def suite_gate(self, summary: SuiteGateSummary) -> None:
+        console, candidate, result = self._console, summary.candidate, summary.result
+        console.print(Text.assemble(("Accuracy: ", "bold"), f"{candidate.accuracy:.2%}"))
+        console.print()
+        if summary.baseline is None or result.comparison is None:
+            by_category = _table(["Category", "Cases", "Accuracy"], right_aligned=2)
+            for category, score in candidate.categories.items():
+                by_category.add_row(category, str(score.cases), f"{score.accuracy:.2%}")
+            console.print(by_category)
+            console.print()
+        else:
+            _suite_comparison(console, summary.baseline, result.comparison)
+        if summary.promotion_required is not None:
+            console.print(_promotion_required(summary), style="bold yellow")
+            console.print()
+        console.print(f"Reports: {', '.join(str(path) for path in (summary.reports.html, summary.reports.json) if path)}")
+        if summary.saved:
+            console.print("Run saved to Run history.")
 
     def history(self, runs: list[RunSummary]) -> None:
         if not runs:
@@ -150,6 +184,12 @@ class JsonOutput:
 
     def gate(self, summary: GateSummary, slack_configured: bool) -> None:
         _emit(_gate_document(summary, slack_configured))
+
+    def suite_gate_observer(self) -> SuiteGateObserver:
+        return _LoggedSuiteGateObserver()
+
+    def suite_gate(self, summary: SuiteGateSummary) -> None:
+        _emit(summary.document())
 
     def history(self, runs: list[RunSummary]) -> None:
         _emit({"runs": [run.model_dump(mode="json") for run in runs]})
@@ -266,21 +306,7 @@ class _TextGateObserver:
             self._console.print(f"Mean summary score (Judge): {diff.summary_score_delta:+.2f} of 5")
         self._console.print()
 
-        for title, cases in (("Regressions", diff.regressions), ("Improvements", diff.improvements)):
-            if not cases:
-                self._console.print(f"{title}: none")
-                continue
-            self._console.print(f"{title} ({len(cases)})", style="bold")
-            table = _table(["Case", "Expected", "Baseline", "Candidate"])
-            for case in cases:
-                table.add_row(
-                    case.candidate.case_id,
-                    case.candidate.expected_category,
-                    case.baseline.predicted_category,
-                    case.candidate.predicted_category,
-                )
-            self._console.print(table)
-        self._console.print()
+        _flipped_cases(self._console, diff.regressions, diff.improvements)
 
         by_category = _table(["Category", "Accuracy delta"], right_aligned=1)
         for category, delta in diff.delta_per_category.items():
@@ -354,3 +380,110 @@ def _flipped_case_document(case: CaseDiff) -> dict[str, str]:
         "baseline": case.baseline.predicted_category,
         "candidate": case.candidate.predicted_category,
     }
+
+
+def _suite_comparison(console: Console, baseline: RunRecord, comparison: BaselineComparison) -> None:
+    """The Candidate run against its Baseline: accuracy, each category with its cases, the flipped cases and the signals."""
+    diff, decision = comparison.diff, comparison.decision
+    console.rule("Candidate run against its Baseline")
+    console.print(
+        f"Baseline: Run of {baseline.created_at:%Y-%m-%d %H:%M} UTC, commit {(baseline.source_commit or '-')[:12]}, "
+        f"Variant {baseline.variant.provider} {baseline.variant.model} ({baseline.variant.fingerprint[:12]})"
+    )
+    console.print()
+    trend = "red" if diff.global_delta < 0 else "green" if diff.global_delta > 0 else ""
+    console.print(
+        f"Accuracy: {diff.baseline_accuracy:.2%} → {diff.candidate_accuracy:.2%} ({diff.global_delta * 100:+.2f} pts)",
+        style=trend,
+    )
+    console.print()
+
+    by_category = _table(["Category", "Cases", "Baseline", "Candidate", "Delta"], right_aligned=4)
+    for category, scores in diff.categories.items():
+        by_category.add_row(
+            category,
+            str(scores.cases),
+            f"{scores.baseline_accuracy:.2%}",
+            f"{scores.candidate_accuracy:.2%}",
+            f"{scores.delta * 100:+.2f} pts",
+        )
+    console.print(by_category)
+    console.print()
+
+    _flipped_cases(console, diff.regressions, diff.improvements)
+
+    if decision.signals:
+        console.print("Signals", style="bold")
+        for signal in decision.signals:
+            console.print(Text.assemble(f"  {signal.status.upper():<9}", signal.describe()))
+        console.print()
+    console.print(Text.assemble(("Gate status: ", "bold"), (decision.status.upper(), _STATUS_STYLE[decision.status])))
+    console.print()
+
+
+def _flipped_cases(console: Console, regressions: list[CaseDiff], improvements: list[CaseDiff]) -> None:
+    for title, cases in (("Regressions", regressions), ("Improvements", improvements)):
+        if not cases:
+            console.print(f"{title}: none")
+            continue
+        console.print(f"{title} ({len(cases)})", style="bold")
+        table = _table(["Case", "Expected", "Baseline", "Candidate"])
+        for case in cases:
+            table.add_row(
+                case.candidate.case_id,
+                case.candidate.expected_category,
+                case.baseline.predicted_category,
+                case.candidate.predicted_category,
+            )
+        console.print(table)
+    console.print()
+
+
+def _promotion_required(summary: SuiteGateSummary) -> str:
+    """Why the Candidate run can't pass until a Promotion, in words."""
+    candidate, baseline, path = summary.candidate, summary.baseline, summary.baseline_file
+    match summary.promotion_required:
+        case PromotionReason.NO_BASELINE:
+            why = f"Suite {candidate.suite.name} has no Baseline yet ({path})."
+        case PromotionReason.OUTDATED_BASELINE:
+            why = f"{path} has a schema this version of the gate doesn't read."
+        case PromotionReason.SUITE_CHANGED:
+            versions = f"{baseline.suite.version[:12]} → " if baseline is not None else ""
+            why = (
+                f"the Baseline is not comparable: the Suite version changed since it ({versions}{candidate.suite.version[:12]}), "
+                "so its Golden dataset or Scorers differ."
+            )
+        case PromotionReason.VARIANT_CHANGED:
+            fingerprints = f"{baseline.variant.fingerprint[:12]} → " if baseline is not None else ""
+            why = f"the Variant changed since the Baseline ({fingerprints}{candidate.variant.fingerprint[:12]})."
+        case None:
+            return ""
+    return f"Promotion required: {why}"
+
+
+class _TextSuiteGateObserver:
+    """Shows what a Suite's gate evaluates. Each case goes to the log, for --verbose."""
+
+    def __init__(self, console: Console) -> None:
+        self._console = console
+
+    def evaluation_started(self, start: SuiteEvaluationStart) -> None:
+        suite, variant = start.suite, start.variant
+        self._console.print(
+            f"Gating Suite {suite.name} (version {suite.version[:12]}): {start.case_count} cases, "
+            f"Variant {variant.provider} {variant.model}, {variant.prompt_file} (fingerprint {variant.fingerprint[:12]})"
+        )
+        self._console.print()
+
+    def case_evaluated(self, progress: CaseProgress) -> None:
+        _log_case(progress)
+
+
+class _LoggedSuiteGateObserver:
+    """Follows a Suite's gate in the log alone, so stdout holds only the JSON."""
+
+    def evaluation_started(self, start: SuiteEvaluationStart) -> None:
+        logger.info("Gating Suite %s: %d cases, Variant %s", start.suite.name, start.case_count, start.variant.fingerprint[:12])
+
+    def case_evaluated(self, progress: CaseProgress) -> None:
+        _log_case(progress)

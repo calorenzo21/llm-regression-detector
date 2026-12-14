@@ -13,9 +13,12 @@ from pydantic import BaseModel
 from typer.testing import CliRunner
 
 from regression_detector.cli import Runtime, app
+from regression_detector.cli.commands import UNEXPECTED_ERROR
 from regression_detector.config import Settings, get_settings
-from regression_detector.domain.models import CaseResult, Category, DatasetCase, Difficulty, Run
-from regression_detector.repositories.suite_files import load_dataset
+from regression_detector.domain.models import CaseOutcome, CaseResult, Category, DatasetCase, Difficulty, Run
+from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
+from regression_detector.repositories.baseline_file import write_baseline
+from regression_detector.repositories.suite_files import load_dataset, load_suite, load_variant
 
 from .fake_http import FakeHTTP, FakeOllama
 
@@ -86,12 +89,15 @@ def run_cli(http: FakeHTTP) -> Callable[..., CliResult]:
     """Run the CLI through Typer's runner, with the fake transport under every client."""
     runner = CliRunner()
 
-    def run(*args: str) -> CliResult:
+    def run(*args: str, crash_expected: bool = False) -> CliResult:
         get_settings.cache_clear()  # each invocation is a fresh process in real use
         result = runner.invoke(app, list(args), obj=Runtime(transport=http))
         # The runner turns a crash into exit code 1; a test must not mistake it for a handled error
         if result.exception is not None and not isinstance(result.exception, SystemExit):
             raise result.exception
+        # gate turns a crash into exit code 4 and logs it; a test must not mistake that for a handled error either
+        if UNEXPECTED_ERROR in result.stderr and not crash_expected:
+            pytest.fail(f"The command crashed:\n{result.stderr}")
         return CliResult(result.exit_code, result.stdout, result.stderr)
 
     return run
@@ -184,3 +190,103 @@ def suite(tmp_path: Path) -> SuiteFiles:
         )
     )
     return SuiteFiles(dataset=dataset, prompt=prompt, cases=cases, directory=tmp_path)
+
+
+SUITE_YAML = """\
+name: email-triage
+categories: [billing, technical, account, general]
+scorers:
+  category: exact-match
+"""
+# Lenient enough that one Regression only warns
+LENIENT_THRESHOLDS = "thresholds:\n  warning: 3\n  critical: 20\n  category_collapse: 60\n"
+
+VARIANT_MODEL = "variant-model"
+
+
+def variant_yaml(model: str = VARIANT_MODEL, temperature: float = 0) -> str:
+    return f"prompt: prompts/classifier_v1.yaml\nprovider: ollama\nmodel: {model}\nparameters:\n  temperature: {temperature}\n"
+
+
+@dataclass(frozen=True)
+class SuiteDirectory:
+    """The email-triage Suite in suites/ under the working directory, as the gate command finds it."""
+
+    directory: Path
+    cases: list[DatasetCase]
+
+    @property
+    def baseline_file(self) -> Path:
+        return self.directory / "baseline.json"
+
+    def variant(self, name: str, model: str, temperature: float = 0) -> Path:
+        """Write another variant.yaml beside the Suite's own, on the same prompt."""
+        path = self.directory / name
+        path.write_text(variant_yaml(model, temperature))
+        return path
+
+    def baseline(self, predicted: dict[str, Category] | None = None, variant: Path | None = None) -> Path:
+        """Write the Suite's Baseline: a Run of `variant`, the Suite's own by default, that predicted
+        `predicted[case_id]` for each case, every case right by default."""
+        predicted = predicted or self.all_correct()
+        record = RunRecord(
+            run_id=uuid.uuid4(),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            source_commit="baseline-commit",
+            suite=SuiteRecord.of(load_suite(self.directory)),
+            variant=VariantRecord.of(load_variant(variant or self.directory / "variant.yaml")),
+            cases=tuple(
+                CaseOutcome(
+                    case_id=case.id,
+                    expected_category=case.expected_category,
+                    predicted_category=predicted[case.id],
+                    success=predicted[case.id] == case.expected_category,
+                    difficulty=case.difficulty,
+                )
+                for case in self.cases
+            ),
+        )
+        write_baseline(record, self.baseline_file)
+        return self.baseline_file
+
+    def all_correct(self) -> dict[str, Category]:
+        return {case.id: case.expected_category for case in self.cases}
+
+
+@pytest.fixture
+def email_triage(tmp_path: Path) -> SuiteDirectory:
+    """A Suite of eight cases, two per category, with the default thresholds and a Variant on Ollama.
+
+    One Regression is 12.5 points overall and 50 in its category.
+    """
+    directory = tmp_path / "suites" / "email-triage"
+    (directory / "prompts").mkdir(parents=True)
+    cases = [
+        DatasetCase(
+            id=f"{category}-00{number}",
+            email=f"Email {number} about {category}.",
+            expected_category=category,
+            expected_summary=f"The customer writes about {category}.",
+            difficulty=Difficulty.EASY,
+        )
+        for category in Category
+        for number in (1, 2)
+    ]
+    (directory / "suite.yaml").write_text(SUITE_YAML)
+    (directory / "golden_dataset.jsonl").write_text("".join(case.model_dump_json() + "\n" for case in cases))
+    (directory / "prompts" / "classifier_v1.yaml").write_text(
+        json.dumps({"version": 1, "timestamp": "2026-01-01T00:00:00Z", "system_prompt": "Classify the email.", "few_shots": []})
+    )
+    (directory / "variant.yaml").write_text(variant_yaml())
+    return SuiteDirectory(directory=directory, cases=cases)
+
+
+@pytest.fixture
+def gate(run_cli: Callable[..., CliResult]) -> Callable[..., CliResult]:
+    """gate email-triage, on a migrated Run history."""
+    run_cli("db", "upgrade")
+
+    def run(*extra: str, crash_expected: bool = False) -> CliResult:
+        return run_cli("gate", "email-triage", *extra, crash_expected=crash_expected)
+
+    return run

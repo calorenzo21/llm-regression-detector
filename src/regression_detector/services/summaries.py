@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
+from ..domain.baseline_gate import GateResult, PromotionReason
 from ..domain.metrics import DriftConfig, accuracy, avg_latency_ms, avg_summary_score, detect_drift, total_tokens
 from ..domain.models import CaseResult, Category, Difficulty, GateStatus, Run, RunDiff
+from ..domain.records import RunRecord, SuiteRecord, VariantRecord
+from ..reporting.json_report import gate_document
 
 
 @dataclass(frozen=True)
@@ -131,3 +135,52 @@ class WrittenBaseline:
     path: Path
     run_id: UUID
     accuracy: float
+
+
+@dataclass(frozen=True)
+class SuiteEvaluationStart:
+    """The Suite and Variant a Candidate run is about to evaluate."""
+
+    suite: SuiteRecord
+    variant: VariantRecord
+    case_count: int
+
+
+@dataclass(frozen=True)
+class GateReports:
+    """Where a gate wrote its reports."""
+
+    json: Path
+    # None when there was no Baseline to compare with
+    html: Path | None
+
+
+@dataclass(frozen=True)
+class SuiteGateSummary:
+    """Everything gating a Suite did: the Candidate run, its Baseline, the result, the reports and the record."""
+
+    candidate: RunRecord
+    # None when the Suite has no Baseline, or one of an outdated schema
+    baseline: RunRecord | None
+    baseline_file: Path
+    result: GateResult
+    reports: GateReports
+    # Whether the Candidate run was stored in Run history
+    saved: bool
+
+    @property
+    def status(self) -> GateStatus | None:
+        """The Gate status, or None when there was nothing to compare with."""
+        return self.result.comparison.decision.status if self.result.comparison is not None else None
+
+    @property
+    def promotion_required(self) -> PromotionReason | None:
+        return self.result.promotion_required
+
+    def document(self) -> dict[str, Any]:
+        """The JSON report, and where the reports went and whether the Run was stored."""
+        return {
+            **gate_document(self.candidate, self.baseline, self.result),
+            "reports": {"json": str(self.reports.json), "html": str(self.reports.html) if self.reports.html else None},
+            "saved": self.saved,
+        }

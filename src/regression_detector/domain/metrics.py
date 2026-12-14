@@ -6,13 +6,14 @@ The project's only definition of accuracy: evaluation, the diff and the
 reports all import it from here, so there is one formula to maintain.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import CaseResult, Category, Difficulty
+from .models import CaseOutcome, CaseResult, Category, CategoryScore, Difficulty
 
 
 def accuracy(
-    cases: list[CaseResult],
+    cases: Sequence[CaseOutcome],
     category: Category | None = None,
     difficulty: Difficulty | None = None,
 ) -> float:
@@ -24,6 +25,17 @@ def accuracy(
     if not relevant:
         return 0.0
     return sum(1 for c in relevant if c.success) / len(relevant)
+
+
+def category_scores(cases: Sequence[CaseOutcome], categories: Sequence[Category]) -> dict[Category, CategoryScore]:
+    """Each of `categories`, in that order, with how many of `cases` expect it and their accuracy."""
+    return {
+        category: CategoryScore(
+            cases=sum(1 for case in cases if case.expected_category == category),
+            accuracy=accuracy(cases, category),
+        )
+        for category in categories
+    }
 
 
 def avg_summary_score(cases: list[CaseResult]) -> float | None:

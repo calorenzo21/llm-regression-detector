@@ -53,6 +53,11 @@ class RunHistory:
         self._at_latest_migration = True
         return revision
 
+    def check_migrated(self) -> None:
+        """Raise RunHistoryNotMigratedError unless the database is at the latest migration, before any work it would waste."""
+        with self._translated_errors():
+            self._require_latest_migration()
+
     def save(self, run: Run) -> None:
         """Store `run` with its case results, all or nothing."""
         with self._session() as session:
@@ -149,6 +154,11 @@ def _to_row(run: Run) -> RunRow:
         prompt_hash=run.prompt_hash,
         dataset_hash=run.dataset_hash,
         judge_model=run.judge_model,
+        suite=run.suite,
+        suite_version=run.suite_version,
+        variant_fingerprint=run.variant_fingerprint,
+        provider=run.provider,
+        source_commit=run.source_commit,
         case_results=[CaseResultRow(**case.model_dump(mode="json")) for case in run.result_cases],
     )
 
@@ -163,6 +173,11 @@ def _to_run(row: RunRow) -> Run:
             "prompt_hash": row.prompt_hash,
             "dataset_hash": row.dataset_hash,
             "judge_model": row.judge_model,
+            "suite": row.suite,
+            "suite_version": row.suite_version,
+            "variant_fingerprint": row.variant_fingerprint,
+            "provider": row.provider,
+            "source_commit": row.source_commit,
             "result_cases": [CaseResult.model_validate(case, from_attributes=True) for case in row.case_results],
         }
     )

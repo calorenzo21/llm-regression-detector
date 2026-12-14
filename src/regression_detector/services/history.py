@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ..domain.metrics import DriftConfig, accuracy
 from ..domain.models import RunSummary
-from ..repositories.baseline_file import write_baseline
+from ..repositories.baseline_file import write_legacy_baseline
 from ..repositories.run_history import RunHistory
 from .summaries import DriftCheck, WrittenBaseline
 
@@ -24,7 +24,7 @@ def write_last_run_as_baseline(history: RunHistory, out: Path) -> WrittenBaselin
     run = history.latest_run()
     if run is None:
         return None
-    write_baseline(run, out)
+    write_legacy_baseline(run, out)
     return WrittenBaseline(path=out, run_id=run.id, accuracy=accuracy(run.result_cases))
 
 

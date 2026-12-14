@@ -12,10 +12,10 @@ import httpx
 from .clients.llm import LLMClient, OllamaClient
 from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
-from .domain.gate import Thresholds
 from .domain.metrics import DriftConfig
+from .domain.suite import Provider, Thresholds, Variant
 from .repositories.run_history import RunHistory
-from .services import Gate
+from .services import Gate, SuiteGate
 
 
 def make_llm_client(
@@ -30,6 +30,24 @@ def make_llm_client(
         timeout_seconds=settings.llm.timeout_seconds,
         transport=transport,
     )
+
+
+def make_variant_client(settings: Settings, variant: Variant, transport: httpx.AsyncBaseTransport | None = None) -> LLMClient:
+    """The LLM a Variant declares: its provider's adapter, on its model, with its parameters."""
+    match variant.provider:
+        case Provider.OLLAMA:
+            return OllamaClient(
+                host=str(settings.llm.ollama_host),
+                model=variant.model,
+                timeout_seconds=settings.llm.timeout_seconds,
+                transport=transport,
+                temperature=variant.parameters.temperature,
+            )
+
+
+def make_suite_gate(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> SuiteGate:
+    """A gate for Suites, which builds each Variant's LLM client once it has read the Variant."""
+    return SuiteGate(lambda variant: make_variant_client(settings, variant, transport=transport))
 
 
 def make_judge_client(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> LLMClient:
@@ -59,11 +77,17 @@ def make_run_history(settings: Settings, sqlite_path: str | None = None) -> RunH
 
 
 def make_thresholds(settings: Settings) -> Thresholds:
+    """The thresholds of run and compare-baseline, which settings hold as fractions, in points."""
     return Thresholds(
-        warning=settings.warning_threshold,
-        critical=settings.critical_threshold,
-        category_critical=settings.category_critical_threshold,
+        warning=_points(settings.warning_threshold),
+        critical=_points(settings.critical_threshold),
+        category_collapse=_points(settings.category_critical_threshold),
     )
+
+
+def _points(fraction: float) -> float:
+    # Rounded, because 0.03 * 100 is 3.0000000000000004
+    return round(fraction * 100, 6)
 
 
 def make_drift_config(settings: Settings) -> DriftConfig:

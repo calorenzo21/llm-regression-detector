@@ -23,7 +23,7 @@ COMPLETION_TOKENS = 30
 @dataclass(frozen=True)
 class _Reply:
     content: str | None = None
-    error: httpx.HTTPError | None = None
+    error: Exception | None = None
     status: int = 200
     delay_seconds: float = 0
     # A whole body sent in place of Ollama's JSON, as a proxy in front of it might
@@ -54,6 +54,10 @@ class FakeOllama:
     def fails_classification(self, email: str, error: httpx.HTTPError) -> None:
         """Raise `error` in the transport, as a dropped connection or a timeout would."""
         self._classifications[email] = _Reply(error=error)
+
+    def crashes_classification(self, email: str) -> None:
+        """Raise an error no client expects, as a bug below the client would."""
+        self._classifications[email] = _Reply(error=RuntimeError("The transport broke."))
 
     def refuses_classification(self, email: str, status: int, error: str) -> None:
         """Answer with an HTTP error, as Ollama does for a model that isn't pulled."""

@@ -11,9 +11,9 @@ y rompía 2 casos que funcionaban. Un gate que solo mira el número global habr�
 aprobado ese deploy. Este no.
 
 ```
-prompts/*.yaml ──┐
+suites/*/prompts ┐
                  ├─> runner ──>   Run   ──> SQLite ──┐
-data/*.jsonl ────┘   (40 casos, temp=0)              ├─> diff ──> status ──> reporte HTML
+suites/*/*.jsonl ┘   (40 casos, temp=0)              ├─> diff ──> status ──> reporte HTML
                                                      │            (ok/warn/critical)  + Slack
                                     run anterior ────┘            + exit code (gate de CI)
 ```
@@ -27,11 +27,12 @@ make setup                                                     # dependencias en
 make help                                                      # lint, format, typecheck, test
 make test                                                      # unit, integración y CLI end-to-end, con cobertura (falla bajo 85%)
 uv run regression-detector db upgrade                          # crea o migra el historial de runs
-uv run regression-detector run --prompt prompts/classifier_v1.yaml --judge
+uv run regression-detector run --prompt suites/email-triage/prompts/classifier_v1.yaml --judge
+uv run regression-detector gate email-triage                  # gate de la Suite contra su Baseline
 uv run regression-detector history                             # runs guardados
 ```
 
-Comandos: `run` · `history` · `drift` · `export-baseline` · `compare-baseline` (gate de CI) · `db upgrade`.
+Comandos: `gate` · `run` · `history` · `drift` · `export-baseline` · `compare-baseline` (gate de CI) · `db upgrade`.
 Todos aceptan `--format json`, que deja en stdout solo el JSON del resultado, y `--verbose`,
 que sube el nivel del log de diagnóstico, siempre en stderr.
 
@@ -41,11 +42,12 @@ código. `run`, `history`, `drift` y `export-baseline` se niegan a usar una base
 migrar y nombran `db upgrade`. Los tests de Postgres levantan un contenedor con
 testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
 exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
-Códigos de salida: `0` ok/warning · `2` crítico (bloquea merge).
+Códigos de salida de `gate`: `0` ok/warning · `1` crítico (bloquea merge) · `2` error de uso · `3` Promotion
+requerida · `4` error de infraestructura. `run` y `compare-baseline`: `0` ok/warning · `2` crítico.
 
 ## Cómo añadir casos al golden dataset
 
-1. Añade una línea a `data/golden_dataset.jsonl` (un JSON por línea, campos de `DatasetCase`).
+1. Añade una línea a `suites/email-triage/golden_dataset.jsonl` (un JSON por línea, campos de `DatasetCase`).
 2. Las **etiquetas las decide un humano** — los emails pueden redactarse con LLM, pero
    la categoría esperada es una decisión de política del producto (los casos límite
    no tienen respuesta "objetiva": tienen la respuesta que TU routing necesita).
@@ -114,7 +116,7 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: en PRs que tocan `prompts/`, `data/` o `src/` corre los
+`.github/workflows/eval.yml`: en PRs que tocan `suites/` o `src/` corre los
 tests y después `compare-baseline` contra `baselines/baseline.json` (commiteado, porque
 `results/` no viaja a CI). Sube el reporte como artifact, comenta el PR y **falla el
 job si el estado es CRITICAL**. El prompt evaluado es el de versión más alta del repo.

@@ -1,0 +1,135 @@
+"""Suites and Variants: what a Run measures, and what it evaluates.
+
+A Suite is a Golden dataset, its Scorers and its gate thresholds. Its version
+identifies what it measures, so a Baseline is comparable only with Candidate
+runs of the same Suite version. A Variant is the prompt, provider, model and
+parameters a Run evaluates; its fingerprint identifies it.
+"""
+
+import hashlib
+import json
+from collections import Counter
+from enum import StrEnum
+from typing import Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .models import Category, Dataset, PromptConfig
+
+
+def _digest(content: Any) -> str:
+    """The SHA-256 of `content` as canonical JSON, so equal content always hashes alike."""
+    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+class Thresholds(BaseModel):
+    """How far accuracy may drop, in percentage points, before the gate warns or blocks: a drop past them triggers."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # A drop in overall accuracy past it warns
+    warning: float = Field(default=3, ge=0, le=100)
+    # A drop in overall accuracy past it blocks
+    critical: float = Field(default=8, ge=0, le=100)
+    # A single category's drop past it blocks even when overall accuracy rises: a Category collapse
+    category_collapse: float = Field(default=25, ge=0, le=100)
+
+
+class Scorers(BaseModel):
+    """The rules that grade each case's output."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # The predicted category must equal the expected one
+    category: Literal["exact-match"] = "exact-match"
+
+
+class Suite(BaseModel):
+    """A feature under test: its Golden dataset, its Scorers and its gate thresholds."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    # The categories the category Scorer grades, in the order the reports list them
+    categories: tuple[Category, ...]
+    scorers: Scorers
+    thresholds: Thresholds
+    golden_dataset: Dataset
+
+    @model_validator(mode="after")
+    def _cases_fit_the_suite(self) -> Self:
+        cases = self.golden_dataset.cases
+        if not cases:
+            raise ValueError("the Golden dataset has no cases")
+        if len(set(self.categories)) != len(self.categories):
+            raise ValueError("categories are declared more than once")
+        repeated = [case_id for case_id, count in Counter(case.id for case in cases).items() if count > 1]
+        if repeated:
+            raise ValueError(f"case {repeated[0]} appears more than once in the Golden dataset")
+        for case in cases:
+            if case.expected_category not in self.categories:
+                raise ValueError(f"case {case.id} expects {case.expected_category}, which is not among the Suite's categories")
+        return self
+
+    @property
+    def version(self) -> str:
+        """The hash of what the Suite measures: its Golden dataset and its Scorers.
+
+        The thresholds are left out, so tuning the gate keeps the Baseline
+        comparable. The cases are sorted by id, so reordering the lines of the
+        Golden dataset changes nothing.
+        """
+        return _digest(
+            {
+                "golden_dataset": sorted(
+                    (case.model_dump(mode="json") for case in self.golden_dataset.cases), key=lambda case: case["id"]
+                ),
+                "scorers": self.scorers.model_dump(mode="json"),
+            }
+        )
+
+
+class Provider(StrEnum):
+    OLLAMA = "ollama"
+
+
+class Parameters(BaseModel):
+    """The sampling parameters a Variant calls its model with."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    temperature: float = Field(default=0, ge=0, le=2)
+
+
+class Variant(BaseModel):
+    """The prompt, provider, model and parameters a Run evaluates, as a variant.yaml declares them."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # The prompt file's path as declared, relative to the variant.yaml that names it
+    prompt_file: str
+    provider: Provider
+    model: str
+    parameters: Parameters
+    # The prompt file's content
+    prompt: PromptConfig
+
+    @property
+    def fingerprint(self) -> str:
+        """The hash of what the Variant sends: the prompt's content, the provider, the model and the parameters.
+
+        The prompt file's name, its declared version and its timestamp are
+        left out: renaming a file changes nothing the model sees.
+        """
+        return _digest(
+            {
+                "prompt": {
+                    "system_prompt": self.prompt.system_prompt,
+                    "few_shots": [example.model_dump(mode="json") for example in self.prompt.few_shots],
+                },
+                "provider": self.provider,
+                "model": self.model,
+                "parameters": self.parameters.model_dump(mode="json"),
+            }
+        )
