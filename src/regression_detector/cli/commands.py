@@ -1,10 +1,9 @@
 """The commands. Each one calls one use case and maps its summary to output and an exit code.
 
-Exit codes: gate exits with a GateExit. run and compare-baseline, which gate
-replaces, exit 0 when the Gate status is ok or warning, and 2 when it is
-critical. drift exits 1 when it finds drift, and export-baseline when no Run is
-stored. Every command but gate exits 1 on an error the project raises, and
-Typer exits 2 on a usage error.
+Exit codes: gate exits with a GateExit and promote with a PromoteExit; both
+exit 2 on a usage error and 4 on any other error. drift exits 1 when it finds
+drift. The other commands exit 1 on an error the project raises, and Typer
+exits 2 on a usage error.
 """
 
 import asyncio
@@ -24,15 +23,13 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from .. import services
-from ..composition import make_drift_config, make_gate, make_run_history, make_suite_gate
+from ..composition import make_drift_config, make_run_history, make_suite_gate
 from ..config import Settings, get_settings, renamed_variables_in_use
 from ..exceptions import ConfigurationError, RegressionDetectorError, RunHistoryNotMigratedError, UsageError
-from ..services import GateRequest, GateStatus, GateSummary, SuiteGateRequest, SuiteGateSummary
+from ..services import GateStatus, SuiteGateRequest, SuiteGateSummary
 from .output import Output, OutputFormat, make_output
 
-DEFAULT_DATASET = "suites/email-triage/golden_dataset.jsonl"
 EXIT_ERROR = 1
-EXIT_CRITICAL = 2
 
 
 class GateExit(IntEnum):
@@ -50,9 +47,18 @@ class GateExit(IntEnum):
     INFRASTRUCTURE_ERROR = 4
 
 
+class PromoteExit(IntEnum):
+    """What promote's exit code tells CI. Usage and infrastructure errors exit 2 and 4, as gate's do."""
+
+    # The Candidate run is the Suite's Baseline now
+    PROMOTED = 0
+    # The Run is stale or critical: the Baseline file is unchanged
+    REFUSED = 1
+
+
 logger = logging.getLogger(__name__)
 # What the log says before the traceback of an exception no code expected
-UNEXPECTED_ERROR = "Unexpected error, so there is no gate decision"
+UNEXPECTED_ERROR = "Unexpected error, so nothing was decided"
 # The handler the CLI puts on the root logger, named so that a second command in one process replaces it
 LOG_HANDLER = "regression-detector"
 
@@ -73,13 +79,7 @@ app = typer.Typer(
 db_app = typer.Typer(help="Maintain Run history's database.", no_args_is_help=True)
 app.add_typer(db_app, name="db")
 
-PromptOption = Annotated[str, typer.Option(help="Path of the prompt YAML to evaluate.")]
-DatasetOption = Annotated[str, typer.Option(help="Path of the Golden dataset (JSONL).")]
-ModelOption = Annotated[str | None, typer.Option(help="Ollama model to evaluate. (default: $LLM__MODEL)")]
-JudgeOption = Annotated[bool, typer.Option("--judge", help="Grade each summary with the Judge.")]
 VerboseOption = Annotated[bool, typer.Option("--verbose", help="Log diagnostics to stderr, such as each case's result.")]
-NoReportOption = Annotated[bool, typer.Option("--no-report", help="Skip the HTML report.")]
-AlertOption = Annotated[bool, typer.Option("--alert", help="Send the alert even when the Gate status is ok.")]
 DbOption = Annotated[str | None, typer.Option(help="Path of a SQLite file for Run history. (default: $DB__URL)")]
 FormatOption = Annotated[
     OutputFormat, typer.Option("--format", help="text for people, or json for scripts: only JSON on stdout.")
@@ -93,45 +93,6 @@ class _Invocation:
     settings: Settings
     output: Output
     transport: httpx.AsyncBaseTransport | None
-
-
-def _gate_request(prompt: str, dataset: str, no_report: bool, alert: bool) -> GateRequest:
-    return GateRequest(prompt_path=prompt, dataset_path=dataset, write_report=not no_report, alert_when_ok=alert)
-
-
-def _conclude_gate(summary: GateSummary, cli: _Invocation) -> None:
-    cli.output.gate(summary, slack_configured=cli.settings.slack.webhook_url is not None)
-    if summary.status is GateStatus.CRITICAL:
-        raise typer.Exit(EXIT_CRITICAL)
-
-
-@app.command()
-def run(
-    ctx: typer.Context,
-    prompt: PromptOption,
-    dataset: DatasetOption = DEFAULT_DATASET,
-    model: ModelOption = None,
-    judge: JudgeOption = False,
-    verbose: VerboseOption = False,
-    no_report: NoReportOption = False,
-    alert: AlertOption = False,
-    no_save: Annotated[bool, typer.Option("--no-save", help="Leave the Candidate run out of Run history.")] = False,
-    db: DbOption = None,
-    output_format: FormatOption = OutputFormat.TEXT,
-) -> None:
-    """Gate a Candidate run against the latest stored Run, report it and store it in Run history."""
-    with _invocation(ctx, output_format, verbose) as cli:
-        request = _gate_request(prompt, dataset, no_report, alert)
-        observer = cli.output.gate_observer(model, judge)
-
-        async def run_gate() -> GateSummary:
-            async with make_gate(
-                cli.settings, show_alert=cli.output.alert, model=model, judge=judge, transport=cli.transport
-            ) as gate:
-                with make_run_history(cli.settings, db) as run_history:
-                    return await gate.against_last_stored_run(run_history, request, observer, save=not no_save)
-
-        _conclude_gate(asyncio.run(run_gate()), cli)
 
 
 @app.command()
@@ -153,7 +114,7 @@ def gate(
     usage error, 3 when Promotion is required and 4 on an infrastructure error.
     """
     with _invocation(
-        ctx, output_format, verbose, exit_code_for=_gate_exit_for_error, unexpected_exit=GateExit.INFRASTRUCTURE_ERROR
+        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=GateExit.INFRASTRUCTURE_ERROR
     ) as cli:
         request = SuiteGateRequest(suite=suite, variant=variant, out_dir=out_dir)
         observer = cli.output.suite_gate_observer()
@@ -179,52 +140,32 @@ def _gate_exit(summary: SuiteGateSummary) -> GateExit:
     return GateExit.PASSED
 
 
-def _gate_exit_for_error(error: RegressionDetectorError) -> int:
-    """A usage error is the caller's to fix; any other error stopped the gate before it could decide."""
+def _exit_for_error(error: RegressionDetectorError) -> int:
+    """For gate and promote: a usage error is the caller's to fix; any other error stopped the command before it could decide."""
     return GateExit.USAGE_ERROR if isinstance(error, UsageError) else GateExit.INFRASTRUCTURE_ERROR
 
 
-@app.command("compare-baseline")
-def compare_baseline(
+@app.command()
+def promote(
     ctx: typer.Context,
-    baseline: Annotated[str, typer.Option(help="Path of the Baseline file (JSON).")],
-    prompt: PromptOption,
-    dataset: DatasetOption = DEFAULT_DATASET,
-    model: ModelOption = None,
-    judge: JudgeOption = False,
-    verbose: VerboseOption = False,
-    no_report: NoReportOption = False,
-    alert: AlertOption = False,
-    output_format: FormatOption = OutputFormat.TEXT,
-) -> None:
-    """Gate a Candidate run against a Baseline file, as CI does."""
-    with _invocation(ctx, output_format, verbose) as cli:
-        request = _gate_request(prompt, dataset, no_report, alert)
-        observer = cli.output.gate_observer(model, judge)
-
-        async def run_gate() -> GateSummary:
-            async with make_gate(
-                cli.settings, show_alert=cli.output.alert, model=model, judge=judge, transport=cli.transport
-            ) as gate:
-                return await gate.against_baseline_file(baseline, request, observer)
-
-        _conclude_gate(asyncio.run(run_gate()), cli)
-
-
-@app.command("export-baseline")
-def export_baseline(
-    ctx: typer.Context,
-    out: Annotated[str, typer.Option(help="Where to write the Baseline file.")] = "baselines/baseline.json",
-    db: DbOption = None,
+    suite: Annotated[str, typer.Argument(help="The Suite whose Baseline to replace: a directory under suites/.")],
+    run_file: Annotated[
+        Path, typer.Option("--run", help="The JSON report gate wrote for the Candidate run to promote.", dir_okay=False)
+    ],
     output_format: FormatOption = OutputFormat.TEXT,
     verbose: VerboseOption = False,
 ) -> None:
-    """Write the latest stored Run as a Baseline file, so CI can gate without a database."""
-    with _invocation(ctx, output_format, verbose) as cli, make_run_history(cli.settings, db) as run_history:
-        written = services.write_last_run_as_baseline(run_history, Path(out))
-        cli.output.written_baseline(written)
-        if written is None:
-            raise typer.Exit(EXIT_ERROR)
+    """Make the Candidate run in a gate's JSON report the Suite's Baseline: the only way its baseline.json changes.
+
+    Exits 0 when the Run is promoted, 1 when it is refused for being stale or
+    critical, 2 on a usage error and 4 on any other error.
+    """
+    with _invocation(
+        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=GateExit.INFRASTRUCTURE_ERROR
+    ) as cli:
+        summary = services.promote(suite, run_file)
+        cli.output.promotion(summary)
+        raise typer.Exit(PromoteExit.PROMOTED if summary.promoted else PromoteExit.REFUSED)
 
 
 @app.command()
@@ -282,7 +223,7 @@ def _invocation(
     A project error is logged and exits with `exit_code_for` it, 1 by default.
     Any other exception is a bug: it crashes the command, or, given an
     `unexpected_exit`, logs its traceback and exits with that code, so that a
-    gate's crash never reads as a critical Gate status.
+    crash never reads as a critical Gate status or a refused Promotion.
     """
     configure_logging(verbose)
     runtime = ctx.obj if isinstance(ctx.obj, Runtime) else Runtime()

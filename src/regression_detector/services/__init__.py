@@ -7,45 +7,33 @@ names are re-exported here, so the CLI never imports the domain itself.
 from ..domain.baseline_gate import BaselineComparison, PromotionReason
 from ..domain.gate import GateDecision, Signal, TriggeredSignal
 from ..domain.models import CaseDiff, CategoryDelta, GateStatus, RunDiff, RunSummary
+from ..domain.promotion import PromotionRefusal
 from ..domain.records import RunRecord
-from .gate import Gate, GateObserver, GateRequest
-from .history import check_drift, list_runs, upgrade_run_history, write_last_run_as_baseline
+from .history import check_drift, list_runs, upgrade_run_history
+from .promotion import promote
 from .suite_gate import SuiteGate, SuiteGateObserver, SuiteGateRequest
 from .summaries import (
-    AlertResult,
     CaseProgress,
-    Comparison,
     DriftCheck,
-    EvaluationStart,
-    GateOutcome,
     GateReports,
-    GateSummary,
-    RunMetrics,
+    PromotionSummary,
     SuiteEvaluationStart,
     SuiteGateSummary,
-    WrittenBaseline,
 )
 
 __all__ = [
-    "AlertResult",
     "BaselineComparison",
     "CaseDiff",
     "CaseProgress",
     "CategoryDelta",
-    "Comparison",
     "DriftCheck",
-    "EvaluationStart",
-    "Gate",
     "GateDecision",
-    "GateObserver",
-    "GateOutcome",
     "GateReports",
-    "GateRequest",
     "GateStatus",
-    "GateSummary",
     "PromotionReason",
+    "PromotionRefusal",
+    "PromotionSummary",
     "RunDiff",
-    "RunMetrics",
     "RunRecord",
     "RunSummary",
     "Signal",
@@ -55,9 +43,8 @@ __all__ = [
     "SuiteGateRequest",
     "SuiteGateSummary",
     "TriggeredSignal",
-    "WrittenBaseline",
     "check_drift",
     "list_runs",
+    "promote",
     "upgrade_run_history",
-    "write_last_run_as_baseline",
 ]

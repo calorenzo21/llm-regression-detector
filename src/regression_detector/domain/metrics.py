@@ -1,4 +1,4 @@
-"""Measures over a Run's case results: accuracy, the Judge's mean score, latency and tokens.
+"""Measures over a Run's case results: accuracy, the Judge's mean score and latency, and drift across Runs.
 
 Pure calculation, with no I/O and no LLM.
 
@@ -50,14 +50,6 @@ def avg_latency_ms(cases: list[CaseResult]) -> float | None:
     if not latencies:
         return None
     return sum(latencies) / len(latencies)
-
-
-def total_tokens(cases: list[CaseResult]) -> tuple[int, int]:
-    """The Run's total (input_tokens, output_tokens)."""
-    return (
-        sum(c.input_tokens or 0 for c in cases),
-        sum(c.output_tokens or 0 for c in cases),
-    )
 
 
 @dataclass(frozen=True)

@@ -1,10 +1,15 @@
-from regression_detector.domain.diff import diff_runs
+from regression_detector.domain.diff import diff_cases
 from regression_detector.domain.gate import Signal, TriggeredSignal, decide
 from regression_detector.domain.models import Category, GateStatus
 from regression_detector.domain.suite import Thresholds
 
 B, T, A, G = Category.BILLING, Category.TECHNICAL, Category.ACCOUNT, Category.GENERAL
 THRESHOLDS = Thresholds(warning=3, critical=8, category_collapse=25)
+
+
+def diff_runs(baseline, candidate):
+    """The diff of two Runs over every category."""
+    return diff_cases(baseline.result_cases, candidate.result_cases, list(Category))
 
 
 def _ten_passing_cases():

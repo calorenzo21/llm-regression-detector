@@ -9,21 +9,14 @@ import re
 import httpx
 import pytest
 
-from .conftest import LENIENT_THRESHOLDS, SUITE_YAML, VARIANT_MODEL
+from .conftest import LENIENT_THRESHOLDS, SUITE_YAML, VARIANT_MODEL, classify
 
 # Pictographs, dingbats such as the check mark, and the selector that turns a symbol into an emoji
 EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿️]")
 
 
-def _classify(email_triage, ollama, as_category=None, except_for=None):
-    """Script every case: right, or as `as_category`; `except_for` maps case ids to their own answer."""
-    for case in email_triage.cases:
-        category = (except_for or {}).get(case.id, as_category or case.expected_category)
-        ollama.classifies(case.email, category)
-
-
 def _one_regression(email_triage, ollama):
-    _classify(email_triage, ollama, except_for={"billing-001": "technical"})
+    classify(email_triage, ollama, except_for={"billing-001": "technical"})
 
 
 def _category_row(output: str, *cells: str) -> bool:
@@ -36,7 +29,7 @@ def _category_row(output: str, *cells: str) -> bool:
 
 def test_a_candidate_run_that_matches_the_baseline_passes(email_triage, ollama, gate):
     email_triage.baseline()
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     result = gate()
 
@@ -63,7 +56,7 @@ def test_a_warning_passes_and_names_its_signals(email_triage, ollama, gate):
 
 def test_a_critical_regression_blocks_and_explains_itself(email_triage, ollama, gate):
     email_triage.baseline()
-    _classify(email_triage, ollama, as_category="general")
+    classify(email_triage, ollama, as_category="general")
 
     result = gate()
 
@@ -78,7 +71,7 @@ def test_a_critical_regression_blocks_and_explains_itself(email_triage, ollama, 
 
 def test_the_per_category_table_shows_each_categorys_cases(email_triage, ollama, gate):
     email_triage.baseline()
-    _classify(email_triage, ollama, as_category="general")
+    classify(email_triage, ollama, as_category="general")
 
     result = gate()
 
@@ -102,7 +95,7 @@ def test_thresholds_come_from_suite_yaml(email_triage, ollama, gate):
 
 def test_critical_takes_precedence_over_promotion_required(email_triage, ollama, gate):
     email_triage.baseline(variant=email_triage.variant("variant-b.yaml", model="baseline-model"))
-    _classify(email_triage, ollama, as_category="general")
+    classify(email_triage, ollama, as_category="general")
 
     result = gate()
 
@@ -156,7 +149,7 @@ def test_a_gate_without_a_suite_is_a_usage_error(run_cli):
 
 
 def test_without_a_baseline_promotion_is_required_and_the_run_is_reported(email_triage, ollama, gate):
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     result = gate()
 
@@ -172,7 +165,7 @@ def test_a_changed_golden_dataset_makes_the_baseline_not_comparable(email_triage
     email_triage.baseline()
     dataset = email_triage.directory / "golden_dataset.jsonl"
     dataset.write_text(dataset.read_text().replace("The customer writes about billing.", "The customer asks about a charge."))
-    _classify(email_triage, ollama, as_category="general")
+    classify(email_triage, ollama, as_category="general")
 
     result = gate()
 
@@ -184,14 +177,14 @@ def test_a_changed_golden_dataset_makes_the_baseline_not_comparable(email_triage
 def test_a_changed_threshold_keeps_the_baseline_comparable(email_triage, ollama, gate):
     email_triage.baseline()
     (email_triage.directory / "suite.yaml").write_text(SUITE_YAML + LENIENT_THRESHOLDS)
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     assert gate().exit_code == 0
 
 
 def test_a_changed_variant_that_passes_requires_promotion(email_triage, ollama, gate):
     email_triage.baseline(variant=email_triage.variant("variant-b.yaml", model="baseline-model"))
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     result = gate()
 
@@ -202,7 +195,7 @@ def test_a_changed_variant_that_passes_requires_promotion(email_triage, ollama, 
 
 def test_a_baseline_of_an_outdated_schema_requires_promotion(email_triage, ollama, gate):
     email_triage.baseline_file.write_text(json.dumps({"id": "a pre-Suite Run", "result_cases": []}))
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     result = gate()
 
@@ -234,7 +227,7 @@ def test_an_unmigrated_run_history_is_an_infrastructure_error_before_any_llm_cal
 
 def test_a_report_that_cannot_be_written_is_an_infrastructure_error(email_triage, ollama, gate, tmp_path):
     email_triage.baseline()
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
     (tmp_path / "reports" / "email-triage.json").mkdir(parents=True)  # a directory where the JSON report should go
 
     result = gate()
@@ -245,13 +238,13 @@ def test_a_report_that_cannot_be_written_is_an_infrastructure_error(email_triage
 
 def test_an_unexpected_error_is_an_infrastructure_error_not_a_blocked_gate(email_triage, ollama, gate):
     email_triage.baseline()
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
     ollama.crashes_classification(email_triage.cases[0].email)
 
     result = gate(crash_expected=True)
 
     assert result.exit_code == 4
-    assert "Unexpected error, so there is no gate decision: The transport broke." in result.stderr
+    assert "Unexpected error, so nothing was decided: The transport broke." in result.stderr
     assert "Traceback" in result.stderr
 
 
@@ -260,7 +253,7 @@ def test_an_unexpected_error_is_an_infrastructure_error_not_a_blocked_gate(email
 
 def test_the_variants_model_and_parameters_reach_the_provider(email_triage, ollama, gate):
     email_triage.baseline()
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     gate()
 
@@ -271,7 +264,7 @@ def test_the_variants_model_and_parameters_reach_the_provider(email_triage, olla
 def test_a_variant_override_is_evaluated_instead_of_the_suites_own(email_triage, ollama, gate):
     email_triage.baseline()
     override = email_triage.variant("variant-b.yaml", model="model-b", temperature=0.5)
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     result = gate("--variant", str(override))
 
@@ -282,7 +275,7 @@ def test_a_variant_override_is_evaluated_instead_of_the_suites_own(email_triage,
 
 def test_the_run_is_recorded_in_run_history(email_triage, ollama, gate, run_cli):
     email_triage.baseline()
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     result = gate()
     history = json.loads(run_cli("history", "--format", "json").stdout)
@@ -293,7 +286,7 @@ def test_the_run_is_recorded_in_run_history(email_triage, ollama, gate, run_cli)
 
 def test_no_history_gates_without_run_history(email_triage, ollama, run_cli):
     email_triage.baseline()
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     # Run history isn't even migrated: --no-history never touches it
     result = run_cli("gate", "email-triage", "--no-history")
@@ -304,7 +297,7 @@ def test_no_history_gates_without_run_history(email_triage, ollama, run_cli):
 
 def test_the_reports_go_to_the_output_directory(email_triage, ollama, gate, tmp_path):
     email_triage.baseline()
-    _classify(email_triage, ollama, except_for={"billing-001": "technical"})
+    classify(email_triage, ollama, except_for={"billing-001": "technical"})
 
     result = gate("--out-dir", "out/gate")
 
@@ -321,7 +314,7 @@ def test_the_reports_go_to_the_output_directory(email_triage, ollama, gate, tmp_
 
 def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
     email_triage.baseline()
-    _classify(email_triage, ollama, as_category="general")
+    classify(email_triage, ollama, as_category="general")
 
     result = gate("--format", "json", "--verbose")
 
@@ -354,7 +347,7 @@ def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
 
 
 def test_without_a_baseline_the_json_has_no_status_and_names_the_promotion(email_triage, ollama, gate):
-    _classify(email_triage, ollama)
+    classify(email_triage, ollama)
 
     document = json.loads(gate("--format", "json").stdout)
 

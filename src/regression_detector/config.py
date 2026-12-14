@@ -45,6 +45,7 @@ class _Group(BaseModel):
 class LLMSettings(_Group):
     """The LLM that runs the classifier."""
 
+    # The Judge's model when JUDGE__MODEL is empty: the classifier runs on the model its Variant declares
     model: str = "qwen2.5:7b"
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
     timeout_seconds: float = Field(default=120, gt=0)
@@ -113,12 +114,7 @@ class Settings(BaseSettings):
     db: DBSettings = Field(default_factory=DBSettings)
     slack: SlackSettings = Field(default_factory=SlackSettings)
 
-    # Flat names kept from before the groups existed, read by run and
-    # compare-baseline only: gate reads its thresholds from the Suite's
-    # suite.yaml. They leave the environment with those commands.
-    warning_threshold: float = Field(default=0.03, ge=0, le=1)
-    critical_threshold: float = Field(default=0.08, ge=0, le=1)
-    category_critical_threshold: float = Field(default=0.25, ge=0, le=1)
+    # Flat names kept from before the groups existed
     drift_window: int = Field(default=7, ge=1)
     drift_threshold: float = Field(default=0.85, ge=0, le=1)
 

@@ -98,18 +98,6 @@ class RunHistory:
             rows = session.execute(statement).mappings().all()
         return [RunSummary.model_validate(dict(row)) for row in reversed(rows)]
 
-    def find_prompt_hash_conflict(self, run: Run) -> str | None:
-        """The content hash of a stored Run whose prompt has `run`'s version but other content, if any.
-
-        A prompt edited without bumping its version would otherwise look unchanged.
-        """
-        statement = select(RunRow.prompt_hash).where(
-            RunRow.prompt_version == run.prompt_version,
-            RunRow.prompt_hash != run.prompt_hash,
-        )
-        with self._session() as session:
-            return session.scalars(statement.limit(1)).first()
-
     @contextmanager
     def _session(self) -> Iterator[Session]:
         """A session in a transaction, committed when the block succeeds and rolled back otherwise."""

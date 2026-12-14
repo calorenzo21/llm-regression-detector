@@ -86,19 +86,6 @@ def test_summaries_are_the_latest_runs_the_oldest_first(history, factory):
     assert [summary.prompt_version for summary in summaries] == [2, 3, 4]
 
 
-def test_a_prompt_whose_version_was_stored_with_other_content_conflicts(history, factory):
-    history.save(factory({"c1": (B, B)}, prompt_version=1, prompt_hash="original"))
-    history.save(factory({"c1": (B, B)}, prompt_version=2, prompt_hash="other-version"))
-
-    edited = factory({"c1": (B, B)}, prompt_version=1, prompt_hash="edited")
-    unchanged = factory({"c1": (B, B)}, prompt_version=1, prompt_hash="original")
-    new_version = factory({"c1": (B, B)}, prompt_version=3, prompt_hash="edited")
-
-    assert history.find_prompt_hash_conflict(edited) == "original"
-    assert history.find_prompt_hash_conflict(unchanged) is None
-    assert history.find_prompt_hash_conflict(new_version) is None
-
-
 def test_a_database_without_migrations_is_refused_before_any_query(database_url, factory):
     with RunHistory(database_url) as history, pytest.raises(RunHistoryNotMigratedError, match="not at the latest migration"):
         history.save(factory({"c1": (B, B)}))
