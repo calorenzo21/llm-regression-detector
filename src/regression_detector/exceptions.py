@@ -42,6 +42,10 @@ class ReportError(InfrastructureError):
     """A report could not be written where it was asked for."""
 
 
+class BaselineWriteError(InfrastructureError):
+    """The Baseline file could not be written where its Suite keeps it."""
+
+
 class NotificationError(InfrastructureError):
     """An alert could not be delivered."""
 

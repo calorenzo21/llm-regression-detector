@@ -26,4 +26,4 @@ def promote(suite_name: str, run_file: Path) -> PromotionSummary:
     refusal = promotion_refusal(gated, suite)
     if refusal is None:
         write_baseline(gated.candidate, baseline_file)
-    return PromotionSummary(run=gated, suite=suite, baseline_file=baseline_file, refusal=refusal)
+    return PromotionSummary(candidate=gated.candidate, suite=suite, baseline_file=baseline_file, refusal=refusal)

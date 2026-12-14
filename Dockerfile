@@ -7,7 +7,6 @@
 #   docker run --rm -v "$PWD/results:/app/results" regression-detector db upgrade
 #   docker run --rm \
 #     -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
-#     -e LLM__MODEL=qwen2.5:7b \
 #     -v "$PWD/results:/app/results" -v "$PWD/reports:/app/reports" \
 #     regression-detector gate email-triage
 

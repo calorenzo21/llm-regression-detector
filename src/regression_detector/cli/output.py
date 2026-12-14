@@ -96,9 +96,9 @@ class TextOutput:
             console.print("Run saved to Run history.")
 
     def promotion(self, summary: PromotionSummary) -> None:
-        run = summary.run.candidate
+        run = summary.candidate
         if summary.refusal is not None:
-            self._console.print(_promotion_refused(summary), style="bold red")
+            self._console.print(_promotion_refused(summary, summary.refusal), style="bold red")
             return
         self._console.print(
             f"Promoted Run {str(run.run_id)[:8]} (accuracy {run.accuracy:.2%}, Variant {run.variant.provider} "
@@ -151,7 +151,7 @@ class JsonOutput:
                 "promoted": summary.promoted,
                 "refusal": summary.refusal,
                 "baseline_file": str(summary.baseline_file),
-                "run": summary.run.candidate.model_dump(mode="json", exclude={"cases"}),
+                "run": summary.candidate.model_dump(mode="json", exclude={"cases"}),
             }
         )
 
@@ -267,20 +267,17 @@ def _promotion_required(summary: SuiteGateSummary) -> str:
     return f"Promotion required: {why}"
 
 
-def _promotion_refused(summary: PromotionSummary) -> str:
+def _promotion_refused(summary: PromotionSummary, refusal: PromotionRefusal) -> str:
     """Why the Candidate run can't become the Baseline, in words."""
-    run = summary.run.candidate
-    match summary.refusal:
+    match refusal:
         case PromotionRefusal.STALE:
             why = (
-                f"the Run is stale: the Suite version changed since it ran ({run.suite.version[:12]} → "
+                f"the Run is stale: the Suite version changed since it ran ({summary.candidate.suite.version[:12]} → "
                 f"{summary.suite.version[:12]}), so its Golden dataset or Scorers differ. Gate the Suite again "
                 "and promote that Run."
             )
         case PromotionRefusal.CRITICAL:
             why = "the gate blocked the Run (Gate status critical), and Promotion never bypasses the gate."
-        case None:
-            return ""
     return f"Promotion refused: {why} {summary.baseline_file} is unchanged."
 
 

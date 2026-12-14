@@ -10,7 +10,7 @@ from ..domain.baseline_gate import GateResult, PromotionReason
 from ..domain.metrics import DriftConfig, detect_drift
 from ..domain.models import GateStatus
 from ..domain.promotion import PromotionRefusal
-from ..domain.records import GatedRun, RunRecord, SuiteRecord, VariantRecord
+from ..domain.records import RunRecord, SuiteRecord, VariantRecord
 from ..reporting.json_report import gate_document
 
 
@@ -95,8 +95,8 @@ class SuiteGateSummary:
 class PromotionSummary:
     """A Candidate run promoted to its Suite's Baseline, or why it was refused."""
 
-    run: GatedRun
-    # The Suite as it is now, which the Run must still measure
+    candidate: RunRecord
+    # The Suite as it is now, which the Candidate run must still measure
     suite: SuiteRecord
     baseline_file: Path
     # None when the Run was promoted

@@ -48,12 +48,16 @@ class GateExit(IntEnum):
 
 
 class PromoteExit(IntEnum):
-    """What promote's exit code tells CI. Usage and infrastructure errors exit 2 and 4, as gate's do."""
+    """What promote's exit code tells CI. Its errors exit as gate's do."""
 
     # The Candidate run is the Suite's Baseline now
     PROMOTED = 0
     # The Run is stale or critical: the Baseline file is unchanged
     REFUSED = 1
+    # A bad Run file, Suite or settings
+    USAGE_ERROR = GateExit.USAGE_ERROR
+    # The Baseline file could not be written, or the command crashed: nothing was promoted
+    INFRASTRUCTURE_ERROR = GateExit.INFRASTRUCTURE_ERROR
 
 
 logger = logging.getLogger(__name__)
@@ -161,7 +165,7 @@ def promote(
     critical, 2 on a usage error and 4 on any other error.
     """
     with _invocation(
-        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=GateExit.INFRASTRUCTURE_ERROR
+        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=PromoteExit.INFRASTRUCTURE_ERROR
     ) as cli:
         summary = services.promote(suite, run_file)
         cli.output.promotion(summary)

@@ -1,6 +1,6 @@
 """promote SUITE --run RUN_FILE end to end: the gate's JSON report becomes the Suite's Baseline file.
 
-Exit codes: 0 promoted, 1 refused, 2 usage error.
+Exit codes: 0 promoted, 1 refused, 2 usage error, 4 when the Baseline can't be written.
 """
 
 import json
@@ -144,3 +144,14 @@ def test_promotion_replaces_a_baseline_of_an_outdated_schema(email_triage, ollam
 
     assert promoted.exit_code == 0
     assert gate().exit_code == 0
+
+
+def test_a_baseline_that_cannot_be_written_is_an_infrastructure_error(email_triage, ollama, gate, run_cli):
+    classify(email_triage, ollama)
+    gate()
+    email_triage.baseline_file.mkdir()  # a directory where the Baseline file should go
+
+    result = run_cli("promote", "email-triage", "--run", RUN_FILE)
+
+    assert result.exit_code == 4
+    assert "Could not write the Baseline to suites/email-triage/baseline.json" in result.stderr

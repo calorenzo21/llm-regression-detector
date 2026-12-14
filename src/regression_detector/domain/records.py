@@ -93,6 +93,6 @@ class GatedRun(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    candidate: RunRecord
     # None when the gate had no comparable Baseline to compare it with
     status: GateStatus | None
+    candidate: RunRecord
