@@ -17,7 +17,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Annotated
 
-import httpx
+import httpx2
 import typer
 from pydantic import ValidationError
 from pydantic_settings import SettingsError
@@ -71,7 +71,7 @@ LOG_HANDLER = "regression-detector"
 class Runtime:
     """What a caller can swap under the CLI, handed in as Click's context object: the network under every client."""
 
-    transport: httpx.AsyncBaseTransport | None = None
+    transport: httpx2.AsyncBaseTransport | None = None
 
 
 app = typer.Typer(
@@ -96,7 +96,7 @@ class _Invocation:
 
     settings: Settings
     output: Output
-    transport: httpx.AsyncBaseTransport | None
+    transport: httpx2.AsyncBaseTransport | None
 
 
 @app.command()
@@ -253,7 +253,7 @@ def _invocation(
 def configure_logging(verbose: bool) -> None:
     """Log to stderr: warnings and errors from any library, and under --verbose the project's own detail.
 
-    Libraries stay at WARNING even then: httpx logs each request's URL at INFO,
+    Libraries stay at WARNING even then: httpx2 logs each request's URL at INFO,
     and a Slack webhook's URL is a secret.
     """
     handler = logging.StreamHandler(sys.stderr)

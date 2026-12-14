@@ -1,6 +1,6 @@
 """What gate does when Ollama fails, stalls or answers outside the requested schema: exit 4, with no gate decision."""
 
-import httpx
+import httpx2
 import pytest
 
 
@@ -11,7 +11,7 @@ def gate_without_history(email_triage, run_cli):
 
 
 def test_an_unreachable_ollama_stops_the_run_with_a_message_naming_the_host(email_triage, ollama, gate_without_history):
-    ollama.fails_classification(email_triage.cases[0].email, httpx.ConnectError("Connection refused"))
+    ollama.fails_classification(email_triage.cases[0].email, httpx2.ConnectError("Connection refused"))
 
     result = gate_without_history()
 

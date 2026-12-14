@@ -1,4 +1,4 @@
-"""The one fake in the tests: a scripted httpx transport at the HTTP edge.
+"""The one fake in the tests: a scripted httpx2 transport at the HTTP edge.
 
 It speaks Ollama's chat API and the Slack webhook. A request that no test
 scripted fails the test, so an end-to-end test can never reach the network.
@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 # What every scripted Ollama answer reports about the call
@@ -51,7 +51,7 @@ class FakeOllama:
         """Answer the classification of `email` with raw content, valid or not."""
         self._classifications[email] = _Reply(content=content)
 
-    def fails_classification(self, email: str, error: httpx.HTTPError) -> None:
+    def fails_classification(self, email: str, error: httpx2.HTTPError) -> None:
         """Raise `error` in the transport, as a dropped connection or a timeout would."""
         self._classifications[email] = _Reply(error=error)
 
@@ -76,7 +76,7 @@ class FakeOllama:
     def answers_verdict(self, summary: str, content: str) -> None:
         self._verdicts[summary] = _Reply(content=content)
 
-    async def handle(self, request: httpx.Request) -> httpx.Response:
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
         chat = json.loads(request.content)
         self.chats.append(chat)
         last_message = chat["messages"][-1]["content"]
@@ -95,10 +95,10 @@ class FakeOllama:
         if reply.error is not None:
             raise reply.error
         if reply.proxy_body is not None:
-            return httpx.Response(reply.status, text=reply.proxy_body)
+            return httpx2.Response(reply.status, text=reply.proxy_body)
         if reply.status != 200:
-            return httpx.Response(reply.status, json={"error": reply.content})
-        return httpx.Response(
+            return httpx2.Response(reply.status, json={"error": reply.content})
+        return httpx2.Response(
             200,
             json={
                 "model": chat["model"],
@@ -115,34 +115,34 @@ class FakeOllama:
 class FakeSlackWebhook:
     """A Slack incoming webhook that records what it was sent, or fails in the transport before it arrives."""
 
-    def __init__(self, status: int, error: httpx.HTTPError | None) -> None:
+    def __init__(self, status: int, error: httpx2.HTTPError | None) -> None:
         self.status = status
         self.error = error
         self.messages: list[str] = []
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         if self.error is not None:
             raise self.error
         self.messages.append(json.loads(request.content)["text"])
-        return httpx.Response(self.status, text="ok" if self.status == 200 else "invalid_payload")
+        return httpx2.Response(self.status, text="ok" if self.status == 200 else "invalid_payload")
 
 
-class FakeHTTP(httpx.AsyncBaseTransport):
+class FakeHTTP(httpx2.AsyncBaseTransport):
     def __init__(self) -> None:
-        self.requests: list[httpx.Request] = []
-        self.unscripted: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
+        self.unscripted: list[httpx2.Request] = []
         self._ollama: dict[str, FakeOllama] = {}
         self._slack: dict[str, FakeSlackWebhook] = {}
 
     def ollama(self, host: str) -> FakeOllama:
         """The Ollama server at `host`, such as "http://ollama.test:11434"."""
-        return self._ollama.setdefault(str(httpx.URL(host).copy_with(path="/")), FakeOllama())
+        return self._ollama.setdefault(str(httpx2.URL(host).copy_with(path="/")), FakeOllama())
 
-    def slack_webhook(self, url: str, status: int = 200, error: httpx.HTTPError | None = None) -> FakeSlackWebhook:
+    def slack_webhook(self, url: str, status: int = 200, error: httpx2.HTTPError | None = None) -> FakeSlackWebhook:
         self._slack[url] = FakeSlackWebhook(status, error)
         return self._slack[url]
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         origin = str(request.url.copy_with(path="/", query=None))
         if request.method == "POST" and request.url.path == "/api/chat" and origin in self._ollama:
