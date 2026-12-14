@@ -26,8 +26,8 @@ class _Reply:
     error: httpx.HTTPError | None = None
     status: int = 200
     delay_seconds: float = 0
-    # The content is the whole body, not Ollama's JSON around it
-    raw: bool = False
+    # A whole body sent in place of Ollama's JSON, as a proxy in front of it might
+    proxy_body: str | None = None
 
 
 class FakeOllama:
@@ -59,9 +59,9 @@ class FakeOllama:
         """Answer with an HTTP error, as Ollama does for a model that isn't pulled."""
         self._classifications[email] = _Reply(content=error, status=status)
 
-    def responds_to_classification(self, email: str, status: int, body: str) -> None:
-        """Answer the classification of `email` with a response that isn't Ollama's, as a proxy in front of it might."""
-        self._classifications[email] = _Reply(content=body, status=status, raw=True)
+    def answers_classification_as_a_proxy(self, email: str, status: int, body: str) -> None:
+        """Answer the classification of `email` with `body` alone, not Ollama's JSON, as a proxy in front of it might."""
+        self._classifications[email] = _Reply(status=status, proxy_body=body)
 
     def judges(self, summary: str, score: int, after_seconds: float = 0) -> None:
         """Grade every Judge chat about `summary` with `score`."""
@@ -90,8 +90,8 @@ class FakeOllama:
         await asyncio.sleep(reply.delay_seconds)
         if reply.error is not None:
             raise reply.error
-        if reply.raw:
-            return httpx.Response(reply.status, text=reply.content)
+        if reply.proxy_body is not None:
+            return httpx.Response(reply.status, text=reply.proxy_body)
         if reply.status != 200:
             return httpx.Response(reply.status, json={"error": reply.content})
         return httpx.Response(

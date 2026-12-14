@@ -38,8 +38,9 @@ def make_run(
     prompt_version=1,
     prompt_hash="hash-prompt",
     model="test-model",
+    summary_score: int | None = None,
 ) -> Run:
-    """outcomes: {case_id: (expected, predicted)}"""
+    """outcomes: {case_id: (expected, predicted)}. The Judge scored every case `summary_score`."""
     run_id = uuid.uuid4()
     return Run(
         id=run_id,
@@ -48,7 +49,7 @@ def make_run(
         prompt_version=prompt_version,
         prompt_hash=prompt_hash,
         dataset_hash=dataset_hash,
-        result_cases=[make_case(run_id, cid, exp, pred) for cid, (exp, pred) in outcomes.items()],
+        result_cases=[make_case(run_id, cid, exp, pred, summary_score=summary_score) for cid, (exp, pred) in outcomes.items()],
     )
 
 

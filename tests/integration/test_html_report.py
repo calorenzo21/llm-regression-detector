@@ -20,14 +20,9 @@ def test_the_report_is_written_in_english(tmp_path, factory):
     assert "<th>Case</th><th>Email</th><th>Expected</th><th>Baseline</th><th>Candidate</th>" in report
 
 
-def _scored(run, score):
-    cases = [case.model_copy(update={"summary_score": score}) for case in run.result_cases]
-    return run.model_copy(update={"result_cases": cases})
-
-
 def test_the_report_shows_the_judges_mean_score_when_both_runs_were_scored(tmp_path, factory):
     outcomes = {"b1": (B, B), "t1": (T, T)}
-    baseline, candidate = _scored(factory(outcomes), 4), _scored(factory(outcomes), 3)
+    baseline, candidate = factory(outcomes, summary_score=4), factory(outcomes, summary_score=3)
     diff = diff_runs(baseline, candidate)
 
     report = generate_html_report(baseline, candidate, diff, GateStatus.OK, trend=[], out_dir=str(tmp_path)).read_text()

@@ -41,7 +41,7 @@ def test_a_classification_slower_than_the_llm_timeout_stops_the_run(suite, ollam
 
 
 def test_a_page_that_is_not_a_chat_response_stops_the_run_naming_the_host(suite, ollama, compare):
-    ollama.responds_to_classification(suite.cases[0].email, 200, "<html><body>Sign in to continue</body></html>")
+    ollama.answers_classification_as_a_proxy(suite.cases[0].email, 200, "<html><body>Sign in to continue</body></html>")
 
     result = compare(suite.baseline(suite.all_correct()))
 
@@ -50,7 +50,7 @@ def test_a_page_that_is_not_a_chat_response_stops_the_run_naming_the_host(suite,
 
 
 def test_an_http_error_without_ollamas_reason_stops_the_run_with_the_response_text(suite, ollama, compare):
-    ollama.responds_to_classification(suite.cases[0].email, 502, "Bad Gateway")
+    ollama.answers_classification_as_a_proxy(suite.cases[0].email, 502, "Bad Gateway")
 
     result = compare(suite.baseline(suite.all_correct()))
 

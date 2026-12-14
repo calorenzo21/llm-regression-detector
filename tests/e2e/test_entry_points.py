@@ -1,4 +1,9 @@
-"""The ways to start the CLI from a shell: the console script the Docker image and CI call, and `python -m`."""
+"""The ways to start the CLI from a shell: the console script the Docker image and CI call, and `python -m`.
+
+Typer's runner can't reach an entry point, so these tests start a real
+process, with no fake transport under it. They only ask for `--help`,
+which makes no request.
+"""
 
 import subprocess
 import sys

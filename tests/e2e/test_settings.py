@@ -47,7 +47,7 @@ def test_an_invalid_webhook_is_rejected_without_echoing_it(run_cli, monkeypatch)
     assert "secret-token" not in result.stderr
 
 
-# Text that isn't JSON fails as JSON; a JSON value that isn't an object fails as the group
+# A group's variable must hold the group as a JSON object; neither of these does
 @pytest.mark.parametrize("value", ["postgres", "5"], ids=["not JSON", "a JSON number"])
 def test_a_variable_named_after_a_whole_group_is_rejected_with_a_message(run_cli, monkeypatch, value):
     monkeypatch.setenv("DB", value)
