@@ -2,6 +2,8 @@
 
 import json
 
+import httpx
+
 WEBHOOK = "https://hooks.slack.test/services/T000/B000/XXXX"
 
 
@@ -62,6 +64,18 @@ def test_a_failed_slack_alert_is_reported_without_changing_the_gate_result(suite
 
     assert result.exit_code == 2
     assert "Could not send the alert to Slack (Slack answered HTTP 500)" in result.stdout
+
+
+def test_an_unreachable_slack_is_reported_without_revealing_the_webhook(suite, ollama, http, compare, monkeypatch):
+    monkeypatch.setenv("SLACK__WEBHOOK_URL", WEBHOOK)
+    http.slack_webhook(WEBHOOK, error=httpx.ConnectError(f"Connection refused by {WEBHOOK}"))
+    _classify_every_case_as_general(suite, ollama)
+
+    result = compare(suite.baseline(suite.all_correct()))
+
+    assert result.exit_code == 2
+    assert "Could not send the alert to Slack (could not reach Slack (ConnectError))" in result.stdout
+    assert WEBHOOK not in result.stdout + result.stderr
 
 
 def test_the_gate_reports_its_comparison_as_json(suite, ollama, compare):

@@ -36,6 +36,16 @@ def test_an_unparseable_verdict_leaves_its_case_unscored(suite, ollama, compare)
     assert "Mean summary score (Judge, 1 to 5): 4.00" in result.stdout
 
 
+def test_the_gate_shows_how_the_judges_mean_score_moved_from_a_scored_baseline(suite, ollama, compare):
+    _classify_all_correctly(suite, ollama)
+    for case in suite.cases:
+        ollama.judges(f"Summary of {case.id}.", score=3)
+
+    result = compare(suite.baseline(suite.all_correct(), summary_score=4), "--judge")
+
+    assert "Mean summary score (Judge): -1.00 of 5" in result.stdout
+
+
 def test_the_judges_mean_score_and_model_are_in_the_json(suite, ollama, compare, monkeypatch):
     monkeypatch.setenv("JUDGE__MODEL", "judge-model")
     _classify_all_correctly(suite, ollama)

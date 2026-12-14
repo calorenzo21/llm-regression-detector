@@ -25,7 +25,7 @@ Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con 
 ```bash
 make setup                                                     # dependencias en Python 3.12 + git hooks
 make help                                                      # lint, format, typecheck, test
-make test                                                      # lógica pura + CLI end-to-end contra un Ollama falso
+make test                                                      # unit, integración y CLI end-to-end, con cobertura (falla bajo 85%)
 uv run regression-detector db upgrade                          # crea o migra el historial de runs
 uv run regression-detector run --prompt prompts/classifier_v1.yaml --judge
 uv run regression-detector history                             # runs guardados

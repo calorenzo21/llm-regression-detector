@@ -1,3 +1,5 @@
+import pytest
+
 from regression_detector.domain.diff import diff_runs
 from regression_detector.domain.gate import Thresholds, classify_status
 from regression_detector.domain.models import Category, GateStatus
@@ -22,6 +24,15 @@ def test_an_overall_drop_is_critical(factory):
     candidate = factory(broken)  # 8/10 → -20 pts
     diff = diff_runs(baseline, candidate)
     assert classify_status(diff, THRESHOLDS) is GateStatus.CRITICAL
+
+
+def test_an_overall_drop_short_of_critical_warns(factory):
+    outcomes = {f"{category}{i}": (category, category) for category in (B, T, A, G) for i in range(5)}
+    baseline = factory(outcomes)  # 20/20
+    candidate = factory(outcomes | {"billing0": (B, T)})  # 19/20 → -5 pts, and -20 in billing, short of a collapse
+    diff = diff_runs(baseline, candidate)
+    assert diff.global_delta == pytest.approx(-0.05)
+    assert classify_status(diff, THRESHOLDS) is GateStatus.WARNING
 
 
 def test_churn_warns_even_when_the_net_delta_is_positive(factory):

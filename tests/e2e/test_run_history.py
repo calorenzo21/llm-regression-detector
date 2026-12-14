@@ -273,3 +273,17 @@ def test_run_says_so_when_the_golden_dataset_changed_since_the_last_stored_run(s
     gate = json.loads(as_json.stdout)
     assert gate["baseline"] is not None
     assert (gate["status"], gate["comparison"]) == (None, None)
+
+
+def test_run_warns_when_a_stored_prompt_version_was_edited_without_a_new_version(suite, ollama, run_cli):
+    run_cli("db", "upgrade")
+    _classify_every_case(suite, ollama)
+    _run(run_cli, suite)
+    prompt = json.loads(suite.prompt.read_text())
+    suite.prompt.write_text(json.dumps({**prompt, "system_prompt": "Classify the support email in one word."}))
+
+    result = _run(run_cli, suite)
+
+    assert result.exit_code == 0
+    assert "Prompt v1 differs from the stored Runs of that version" in result.stdout
+    assert "Was it edited without a new version?" in result.stdout

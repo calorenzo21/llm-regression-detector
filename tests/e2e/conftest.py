@@ -124,8 +124,8 @@ class SuiteFiles:
     cases: list[DatasetCase]
     directory: Path
 
-    def baseline(self, predicted: dict[str, Category]) -> Path:
-        """Write a Baseline whose Run predicted `predicted[case_id]` for each case."""
+    def baseline(self, predicted: dict[str, Category], summary_score: int | None = None) -> Path:
+        """Write a Baseline whose Run predicted `predicted[case_id]` for each case, and the Judge scored each `summary_score`."""
         run_id = uuid.uuid4()
         run = Run(
             id=run_id,
@@ -144,6 +144,7 @@ class SuiteFiles:
                     predicted_summary="Baseline summary.",
                     success=predicted[case.id] == case.expected_category,
                     difficulty=case.difficulty,
+                    summary_score=summary_score,
                 )
                 for case in self.cases
             ],

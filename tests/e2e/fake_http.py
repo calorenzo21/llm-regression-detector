@@ -26,6 +26,8 @@ class _Reply:
     error: httpx.HTTPError | None = None
     status: int = 200
     delay_seconds: float = 0
+    # The content is the whole body, not Ollama's JSON around it
+    raw: bool = False
 
 
 class FakeOllama:
@@ -57,6 +59,10 @@ class FakeOllama:
         """Answer with an HTTP error, as Ollama does for a model that isn't pulled."""
         self._classifications[email] = _Reply(content=error, status=status)
 
+    def responds_to_classification(self, email: str, status: int, body: str) -> None:
+        """Answer the classification of `email` with a response that isn't Ollama's, as a proxy in front of it might."""
+        self._classifications[email] = _Reply(content=body, status=status, raw=True)
+
     def judges(self, summary: str, score: int, after_seconds: float = 0) -> None:
         """Grade every Judge chat about `summary` with `score`."""
         self._verdicts[summary] = _Reply(
@@ -84,6 +90,8 @@ class FakeOllama:
         await asyncio.sleep(reply.delay_seconds)
         if reply.error is not None:
             raise reply.error
+        if reply.raw:
+            return httpx.Response(reply.status, text=reply.content)
         if reply.status != 200:
             return httpx.Response(reply.status, json={"error": reply.content})
         return httpx.Response(
@@ -101,13 +109,16 @@ class FakeOllama:
 
 
 class FakeSlackWebhook:
-    """A Slack incoming webhook that records what it was sent."""
+    """A Slack incoming webhook that records what it was sent, or fails in the transport before it arrives."""
 
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, error: httpx.HTTPError | None) -> None:
         self.status = status
+        self.error = error
         self.messages: list[str] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if self.error is not None:
+            raise self.error
         self.messages.append(json.loads(request.content)["text"])
         return httpx.Response(self.status, text="ok" if self.status == 200 else "invalid_payload")
 
@@ -123,8 +134,8 @@ class FakeHTTP(httpx.AsyncBaseTransport):
         """The Ollama server at `host`, such as "http://ollama.test:11434"."""
         return self._ollama.setdefault(str(httpx.URL(host).copy_with(path="/")), FakeOllama())
 
-    def slack_webhook(self, url: str, status: int = 200) -> FakeSlackWebhook:
-        self._slack[url] = FakeSlackWebhook(status)
+    def slack_webhook(self, url: str, status: int = 200, error: httpx.HTTPError | None = None) -> FakeSlackWebhook:
+        self._slack[url] = FakeSlackWebhook(status, error)
         return self._slack[url]
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:

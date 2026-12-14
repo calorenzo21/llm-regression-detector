@@ -47,8 +47,10 @@ def test_an_invalid_webhook_is_rejected_without_echoing_it(run_cli, monkeypatch)
     assert "secret-token" not in result.stderr
 
 
-def test_a_variable_named_after_a_whole_group_is_rejected_with_a_message(run_cli, monkeypatch):
-    monkeypatch.setenv("DB", "postgres")
+# Text that isn't JSON fails as JSON; a JSON value that isn't an object fails as the group
+@pytest.mark.parametrize("value", ["postgres", "5"], ids=["not JSON", "a JSON number"])
+def test_a_variable_named_after_a_whole_group_is_rejected_with_a_message(run_cli, monkeypatch, value):
+    monkeypatch.setenv("DB", value)
 
     result = run_cli("history")
 
@@ -77,3 +79,13 @@ def test_a_db_url_without_an_installed_driver_is_rejected(run_cli, monkeypatch, 
 
     assert result.exit_code == 1
     assert "DB__URL" in result.stderr
+
+
+def test_a_db_url_that_is_a_bare_path_is_rejected_with_an_example_url(run_cli, monkeypatch):
+    monkeypatch.setenv("DB__URL", "results/eval.db")
+
+    result = run_cli("history")
+
+    assert result.exit_code == 1
+    assert "DB__URL" in result.stderr
+    assert "such as sqlite:///results/eval.db" in result.stderr
