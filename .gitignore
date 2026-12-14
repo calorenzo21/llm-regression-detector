@@ -6,6 +6,8 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.coverage
+.coverage.*
 
 # Salidas generadas (se regeneran en cada run; no son fuente de verdad)
 reports/

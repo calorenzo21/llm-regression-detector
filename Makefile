@@ -20,5 +20,5 @@ format: ## Fix what ruff can fix and reformat the code
 typecheck: ## Type-check the package with mypy strict
 	uv run mypy
 
-test: ## Run the tests
-	uv run pytest tests/
+test: ## Run the tests and report the package's coverage, failing below the floor in pyproject.toml
+	uv run pytest tests/ --cov

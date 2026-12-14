@@ -18,3 +18,13 @@ def test_the_report_is_written_in_english(tmp_path, factory):
     for heading in ("What changed", "Scorecard", "Regressions (1)", "Improvements (0)", "Trend"):
         assert f"{heading}</h2>" in report
     assert "<th>Case</th><th>Email</th><th>Expected</th><th>Baseline</th><th>Candidate</th>" in report
+
+
+def test_the_report_shows_the_judges_mean_score_when_both_runs_were_scored(tmp_path, factory):
+    outcomes = {"b1": (B, B), "t1": (T, T)}
+    baseline, candidate = factory(outcomes, summary_score=4), factory(outcomes, summary_score=3)
+    diff = diff_runs(baseline, candidate)
+
+    report = generate_html_report(baseline, candidate, diff, GateStatus.OK, trend=[], out_dir=str(tmp_path)).read_text()
+
+    assert "<b>Mean summary score (Judge, 1 to 5):</b> 4.00 → 3.00 (Δ -1.00)" in report

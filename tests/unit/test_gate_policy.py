@@ -24,6 +24,14 @@ def test_an_overall_drop_is_critical(factory):
     assert classify_status(diff, THRESHOLDS) is GateStatus.CRITICAL
 
 
+def test_an_overall_drop_short_of_critical_warns(factory):
+    outcomes = {f"{category}{i}": (category, category) for category in (B, T, A, G) for i in range(5)}
+    baseline = factory(outcomes)  # 20/20
+    candidate = factory(outcomes | {"billing0": (B, T)})  # 19/20 → -5 pts, and -20 in billing, short of a Category collapse
+    diff = diff_runs(baseline, candidate)
+    assert classify_status(diff, THRESHOLDS) is GateStatus.WARNING
+
+
 def test_churn_warns_even_when_the_net_delta_is_positive(factory):
     # 1 Regression in billing (5 cases → -20 pts, short of the -25 Category collapse)
     # + 2 Improvements in technical → +10 pts overall... but something that worked broke
