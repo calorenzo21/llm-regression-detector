@@ -32,9 +32,12 @@ class OllamaClient(LLMClient):
         model: str,
         timeout_seconds: float,
         transport: httpx.AsyncBaseTransport | None = None,
+        temperature: float = 0,
     ) -> None:
         self.model = model
         self._host = host
+        # 0 by default: deterministic answers, so a delta between Runs is signal rather than sampling noise
+        self._temperature = temperature
         self._timeout_seconds = timeout_seconds
         # httpx bounds each phase of a request; _post_chat also bounds the whole call
         self._http = httpx.AsyncClient(base_url=host, timeout=timeout_seconds, transport=transport)
@@ -48,8 +51,7 @@ class OllamaClient(LLMClient):
                 "stream": False,
                 # Ollama constrains the answer to this JSON schema
                 "format": output_schema.model_json_schema(),
-                # Deterministic answers, so a delta between Runs is signal rather than sampling noise
-                "options": {"temperature": 0},
+                "options": {"temperature": self._temperature},
             }
         )
         wall_ms = (perf_counter() - start) * 1000

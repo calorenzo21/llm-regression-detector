@@ -1,0 +1,100 @@
+"""Suite version and Variant fingerprint: what makes a Baseline comparable with a Candidate run."""
+
+from datetime import UTC, datetime
+
+import pytest
+
+from regression_detector.domain.models import Category, Dataset, DatasetCase, Difficulty, Example, PromptConfig
+from regression_detector.domain.suite import Parameters, Provider, Scorers, Suite, Thresholds, Variant
+
+B, T = Category.BILLING, Category.TECHNICAL
+
+
+def _case(case_id: str, category: Category, summary: str = "The customer asks for something.") -> DatasetCase:
+    return DatasetCase(
+        id=case_id,
+        email=f"Email {case_id}.",
+        expected_category=category,
+        expected_summary=summary,
+        difficulty=Difficulty.EASY,
+    )
+
+
+CASES = [_case("b-001", B), _case("t-001", T)]
+
+
+def _suite(cases: list[DatasetCase] = CASES, thresholds: Thresholds | None = None) -> Suite:
+    return Suite(
+        name="email-triage",
+        categories=(B, T),
+        scorers=Scorers(),
+        thresholds=thresholds or Thresholds(),
+        golden_dataset=Dataset(hash="file-hash", cases=cases),
+    )
+
+
+def test_changing_a_threshold_keeps_the_suite_version():
+    tuned = _suite(thresholds=Thresholds(warning=1, critical=5, category_collapse=40))
+
+    assert tuned.version == _suite().version
+
+
+def test_changing_a_case_changes_the_suite_version():
+    edited = _suite(cases=[_case("b-001", B, summary="The customer wants a refund."), _case("t-001", T)])
+
+    assert edited.version != _suite().version
+
+
+def test_adding_a_case_changes_the_suite_version():
+    grown = _suite(cases=[*CASES, _case("b-002", B)])
+
+    assert grown.version != _suite().version
+
+
+def test_the_order_of_the_cases_in_the_file_leaves_the_suite_version_alone():
+    assert _suite(cases=list(reversed(CASES))).version == _suite().version
+
+
+def _prompt(system_prompt: str = "Classify the support email.", version: int = 1) -> PromptConfig:
+    return PromptConfig(
+        version=version,
+        timestamp=datetime(2026, 1, 1, tzinfo=UTC),
+        system_prompt=system_prompt,
+        few_shots=[Example(email="I was charged twice.", category="billing", summary="A double charge.")],
+        hash=f"file-hash-{version}-{system_prompt}",
+    )
+
+
+def _variant(
+    prompt: PromptConfig | None = None,
+    prompt_file: str = "prompts/classifier_v1.yaml",
+    model: str = "qwen2.5:7b",
+    temperature: float = 0,
+) -> Variant:
+    return Variant(
+        prompt_file=prompt_file,
+        provider=Provider.OLLAMA,
+        model=model,
+        parameters=Parameters(temperature=temperature),
+        prompt=prompt or _prompt(),
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        _variant(prompt=_prompt(system_prompt="Sort the support email.")),
+        _variant(prompt=_prompt().model_copy(update={"few_shots": []})),
+        _variant(model="llama3.1:8b"),
+        _variant(temperature=0.7),
+    ],
+    ids=["system prompt", "few-shot examples", "model", "parameters"],
+)
+def test_changing_the_prompt_content_the_model_or_a_parameter_changes_the_fingerprint(changed):
+    assert changed.fingerprint != _variant().fingerprint
+
+
+def test_the_prompt_files_name_and_metadata_leave_the_fingerprint_alone():
+    renamed = _variant(prompt=_prompt(version=2), prompt_file="prompts/classifier_v2.yaml")
+
+    assert renamed.fingerprint == _variant().fingerprint

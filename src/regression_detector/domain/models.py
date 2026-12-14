@@ -96,15 +96,22 @@ class JudgeVerdict(BaseModel):
 
 
 # ========== CASE RESULT ================
-class CaseResult(BaseModel):
+class CaseOutcome(BaseModel):
+    """How one case of a Run came out: what the Baseline file records of it, and all the gate compares."""
+
     case_id: str
-    run_id: UUID
     expected_category: Category
     predicted_category: Category
-    expected_summary: str
-    predicted_summary: str
     success: bool
     difficulty: Difficulty
+
+
+class CaseResult(CaseOutcome):
+    """Everything a Run measured of one case."""
+
+    run_id: UUID
+    expected_summary: str
+    predicted_summary: str
     latency_ms: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
@@ -121,6 +128,13 @@ class Run(BaseModel):
     # dataset_version, as the committed one does until its next Promotion
     dataset_hash: str = Field(validation_alias=AliasChoices("dataset_hash", "dataset_version"))
     judge_model: str | None = None
+    # What a Run of a Suite measured and evaluated, and the commit it ran on.
+    # None for the Runs of run and compare-baseline, which predate Suites.
+    suite: str | None = None
+    suite_version: str | None = None
+    variant_fingerprint: str | None = None
+    provider: str | None = None
+    source_commit: str | None = None
     result_cases: list[CaseResult]
 
 
@@ -129,18 +143,39 @@ class Run(BaseModel):
 
 # ========== DIFF RESULT ================
 class CaseDiff(BaseModel):
-    """One case that flipped between the Baseline and the Candidate run, with each Run's result."""
+    """One case that flipped between the Baseline and the Candidate run, with each Run's outcome."""
 
-    baseline: CaseResult
-    candidate: CaseResult
+    baseline: CaseOutcome
+    candidate: CaseOutcome
+
+
+class CategoryDelta(BaseModel):
+    """One category's accuracy in the Baseline and in the Candidate run, and how many cases it has."""
+
+    cases: int
+    baseline_accuracy: float
+    candidate_accuracy: float
+
+    @property
+    def delta(self) -> float:
+        return self.candidate_accuracy - self.baseline_accuracy
 
 
 class RunDiff(BaseModel):
     regressions: list[CaseDiff]
     improvements: list[CaseDiff]
-    global_delta: float
-    delta_per_category: dict[Category, float]
+    baseline_accuracy: float
+    candidate_accuracy: float
+    categories: dict[Category, CategoryDelta]
     summary_score_delta: float | None = None
+
+    @property
+    def global_delta(self) -> float:
+        return self.candidate_accuracy - self.baseline_accuracy
+
+    @property
+    def delta_per_category(self) -> dict[Category, float]:
+        return {category: scores.delta for category, scores in self.categories.items()}
 
 
 class GateStatus(StrEnum):

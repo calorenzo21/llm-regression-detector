@@ -1,0 +1,14 @@
+# The Variant main ships: what `gate email-triage` evaluates. A pull request
+# changes the Variant by changing this file, and a changed Variant needs
+# Promotion before it can merge.
+#
+# The Variant fingerprint hashes the prompt's content, the provider, the model
+# and the parameters.
+
+# Relative to this file
+prompt: prompts/classifier_v1.yaml
+provider: ollama
+model: qwen2.5:7b
+parameters:
+  # Deterministic answers, so a delta between Runs is signal rather than sampling noise
+  temperature: 0

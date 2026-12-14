@@ -5,7 +5,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from regression_detector.domain.models import CaseResult, Category, Difficulty, Run
+from regression_detector.domain.models import CaseOutcome, CaseResult, Category, Difficulty, Run
+from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
+from regression_detector.domain.suite import Parameters, Provider
 
 
 def make_case(
@@ -53,6 +55,44 @@ def make_run(
     )
 
 
+def make_record(
+    outcomes: dict[str, tuple[Category, Category]],
+    suite_version: str = "suite-version",
+    fingerprint: str = "variant-fingerprint",
+    model: str = "test-model",
+    source_commit: str | None = None,
+) -> RunRecord:
+    """A Run as the Baseline file records it. outcomes: {case_id: (expected, predicted)}."""
+    return RunRecord(
+        run_id=uuid.uuid4(),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        source_commit=source_commit,
+        suite=SuiteRecord(name="email-triage", version=suite_version),
+        variant=VariantRecord(
+            prompt_file="prompts/classifier_v1.yaml",
+            provider=Provider.OLLAMA,
+            model=model,
+            parameters=Parameters(),
+            fingerprint=fingerprint,
+        ),
+        cases=tuple(
+            CaseOutcome(
+                case_id=case_id,
+                expected_category=expected,
+                predicted_category=predicted,
+                success=expected == predicted,
+                difficulty=Difficulty.EASY,
+            )
+            for case_id, (expected, predicted) in outcomes.items()
+        ),
+    )
+
+
 @pytest.fixture
 def factory():
     return make_run
+
+
+@pytest.fixture
+def record_factory():
+    return make_record

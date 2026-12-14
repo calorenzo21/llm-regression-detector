@@ -1,0 +1,53 @@
+"""The JSON report of a Suite's gate: the full typed outcome, for scripts and for Promotion."""
+
+from typing import Any
+
+from ..domain.baseline_gate import GateResult
+from ..domain.models import CaseDiff, RunDiff
+from ..domain.records import RunRecord
+
+
+def gate_document(candidate: RunRecord, baseline: RunRecord | None, result: GateResult) -> dict[str, Any]:
+    """The Gate status and its signals, what Promotion requires, both Runs and their comparison.
+
+    The Candidate run is recorded whole, as a Baseline file would hold it; the
+    Baseline without its cases, which its own file holds.
+    """
+    decision = result.decision
+    return {
+        "status": decision.status if decision is not None else None,
+        "signals": [signal.model_dump(mode="json") for signal in decision.signals] if decision is not None else [],
+        "promotion_required": result.promotion_required,
+        "candidate": candidate.model_dump(mode="json"),
+        "baseline": baseline.model_dump(mode="json", exclude={"cases"}) if baseline is not None else None,
+        "comparison": _comparison(result.diff) if result.diff is not None else None,
+    }
+
+
+def _comparison(diff: RunDiff) -> dict[str, Any]:
+    return {
+        "baseline_accuracy": diff.baseline_accuracy,
+        "candidate_accuracy": diff.candidate_accuracy,
+        "accuracy_delta": diff.global_delta,
+        "categories": {
+            category: {
+                "cases": scores.cases,
+                "baseline_accuracy": scores.baseline_accuracy,
+                "candidate_accuracy": scores.candidate_accuracy,
+                "delta": scores.delta,
+            }
+            for category, scores in diff.categories.items()
+        },
+        "regressions": [_flipped_case(case) for case in diff.regressions],
+        "improvements": [_flipped_case(case) for case in diff.improvements],
+    }
+
+
+def _flipped_case(case: CaseDiff) -> dict[str, str]:
+    """A case that passes in one Run and fails in the other, with each Run's prediction."""
+    return {
+        "case_id": case.candidate.case_id,
+        "expected": case.candidate.expected_category,
+        "baseline": case.baseline.predicted_category,
+        "candidate": case.candidate.predicted_category,
+    }

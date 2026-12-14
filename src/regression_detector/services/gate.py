@@ -6,13 +6,14 @@ from typing import Protocol
 from ..clients.llm import LLMClient
 from ..clients.notifiers import Notifier
 from ..domain.diff import diff_runs
-from ..domain.gate import Thresholds, classify_status
+from ..domain.gate import decide
 from ..domain.metrics import DriftConfig, accuracy
 from ..domain.models import GateStatus, Run
+from ..domain.suite import Thresholds
 from ..exceptions import NotificationError
 from ..reporting.alert import build_alert_lines
 from ..reporting.html import generate_html_report
-from ..repositories.baseline_file import read_baseline
+from ..repositories.baseline_file import read_legacy_baseline
 from ..repositories.run_history import RunHistory
 from ..repositories.suite_files import load_dataset, load_prompt
 from .evaluation import evaluate_variant
@@ -70,7 +71,7 @@ class Gate:
 
     async def against_baseline_file(self, path: str, request: GateRequest, observer: GateObserver) -> GateSummary:
         """Gate against the Baseline in the JSON file at `path`, as CI does. Nothing is stored."""
-        baseline = read_baseline(path)
+        baseline = read_legacy_baseline(path)
         outcome = await self._evaluate_and_compare(request, baseline, history=None, observer=observer)
         alert = await self._alert(outcome, request)
         return GateSummary(outcome, alert, prompt_hash_conflict=None, saved=False)
@@ -114,7 +115,7 @@ class Gate:
         # A changed Golden dataset leaves nothing to compare: its cases are not the Baseline's
         diff = diff_runs(baseline, candidate) if baseline is not None else None
         if baseline is not None and diff is not None:
-            status = classify_status(diff, self._thresholds)
+            status = decide(diff, self._thresholds).status
             comparison = Comparison(
                 baseline=baseline,
                 candidate=candidate,

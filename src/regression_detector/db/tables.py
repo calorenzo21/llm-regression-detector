@@ -40,6 +40,13 @@ class RunRow(Base):
     dataset_hash: Mapped[str]
     # None when the Run had no Judge
     judge_model: Mapped[str | None]
+    # A Run of a Suite: the Suite, its version, the Variant's fingerprint and
+    # provider, and the commit it ran on. None for the Runs that predate Suites.
+    suite: Mapped[str | None]
+    suite_version: Mapped[str | None]
+    variant_fingerprint: Mapped[str | None]
+    provider: Mapped[str | None]
+    source_commit: Mapped[str | None]
 
     case_results: Mapped[list[CaseResultRow]] = relationship(
         cascade="all, delete-orphan",

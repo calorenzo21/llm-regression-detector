@@ -113,8 +113,9 @@ class Settings(BaseSettings):
     db: DBSettings = Field(default_factory=DBSettings)
     slack: SlackSettings = Field(default_factory=SlackSettings)
 
-    # Flat names kept from before the groups existed. They move into each
-    # Suite's suite.yaml once Suites exist, and leave the environment then.
+    # Flat names kept from before the groups existed, read by run and
+    # compare-baseline only: gate reads its thresholds from the Suite's
+    # suite.yaml. They leave the environment with those commands.
     warning_threshold: float = Field(default=0.03, ge=0, le=1)
     critical_threshold: float = Field(default=0.08, ge=0, le=1)
     category_critical_threshold: float = Field(default=0.25, ge=0, le=1)

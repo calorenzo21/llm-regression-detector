@@ -44,3 +44,14 @@ def test_unchanged_runs_have_an_empty_diff(factory):
     assert diff.regressions == []
     assert diff.improvements == []
     assert diff.global_delta == 0.0
+
+
+def test_each_category_counts_its_cases_and_keeps_both_accuracies(factory):
+    baseline = factory({"g1": (G, G), "g2": (G, G), "b1": (B, B), "b2": (B, A), "b3": (B, B)})
+    candidate = factory({"g1": (G, A), "g2": (G, G), "b1": (B, B), "b2": (B, B), "b3": (B, B)})
+
+    general, billing = diff_runs(baseline, candidate).categories[G], diff_runs(baseline, candidate).categories[B]
+
+    assert (general.cases, general.baseline_accuracy, general.candidate_accuracy, general.delta) == (2, 1.0, 0.5, -0.5)
+    assert billing.cases == 3
+    assert abs(billing.delta - 1 / 3) < 1e-9

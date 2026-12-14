@@ -31,6 +31,22 @@ def test_a_saved_run_reads_back_unchanged(history, factory):
     assert history.latest_run() == run
 
 
+def test_a_run_of_a_suite_reads_back_with_its_suite_variant_and_source_commit(history, factory):
+    run = factory({"c1": (B, B)}).model_copy(
+        update={
+            "suite": "email-triage",
+            "suite_version": "suite-version",
+            "variant_fingerprint": "variant-fingerprint",
+            "provider": "ollama",
+            "source_commit": "c0ffee",
+        }
+    )
+
+    history.save(run)
+
+    assert history.latest_run() == run
+
+
 def _at(run, day: int):
     return run.model_copy(update={"timestamp": datetime(2026, 1, day, tzinfo=UTC)})
 

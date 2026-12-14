@@ -6,13 +6,14 @@ The project's only definition of accuracy: evaluation, the diff and the
 reports all import it from here, so there is one formula to maintain.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import CaseResult, Category, Difficulty
+from .models import CaseOutcome, CaseResult, Category, Difficulty
 
 
 def accuracy(
-    cases: list[CaseResult],
+    cases: Sequence[CaseOutcome],
     category: Category | None = None,
     difficulty: Difficulty | None = None,
 ) -> float:
