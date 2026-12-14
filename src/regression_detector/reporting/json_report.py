@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from ..domain.baseline_gate import GateResult
-from ..domain.models import CaseDiff, RunDiff
+from ..domain.baseline_gate import BaselineComparison, GateResult
+from ..domain.models import CaseDiff
 from ..domain.records import RunRecord
 
 
@@ -13,18 +13,19 @@ def gate_document(candidate: RunRecord, baseline: RunRecord | None, result: Gate
     The Candidate run is recorded whole, as a Baseline file would hold it; the
     Baseline without its cases, which its own file holds.
     """
-    decision = result.decision
+    comparison = result.comparison
     return {
-        "status": decision.status if decision is not None else None,
-        "signals": [signal.model_dump(mode="json") for signal in decision.signals] if decision is not None else [],
+        "status": comparison.decision.status if comparison is not None else None,
+        "signals": [signal.model_dump(mode="json") for signal in comparison.decision.signals] if comparison is not None else [],
         "promotion_required": result.promotion_required,
         "candidate": candidate.model_dump(mode="json"),
         "baseline": baseline.model_dump(mode="json", exclude={"cases"}) if baseline is not None else None,
-        "comparison": _comparison(result.diff) if result.diff is not None else None,
+        "comparison": _comparison(comparison) if comparison is not None else None,
     }
 
 
-def _comparison(diff: RunDiff) -> dict[str, Any]:
+def _comparison(comparison: BaselineComparison) -> dict[str, Any]:
+    diff = comparison.diff
     return {
         "baseline_accuracy": diff.baseline_accuracy,
         "candidate_accuracy": diff.candidate_accuracy,

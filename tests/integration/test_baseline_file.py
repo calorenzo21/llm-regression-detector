@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from regression_detector.domain.baseline_gate import OutdatedBaseline
 from regression_detector.domain.models import Category, Run
-from regression_detector.exceptions import OutdatedBaselineError, SuiteFileError
+from regression_detector.exceptions import SuiteFileError
 from regression_detector.repositories.baseline_file import read_baseline, read_legacy_baseline, write_baseline
 
 COMMITTED_LEGACY_BASELINE = Path(__file__).parents[2] / "baselines" / "baseline.json"
@@ -69,10 +70,7 @@ def test_a_baseline_of_another_schema_is_outdated(tmp_path, document, version):
     path = tmp_path / "baseline.json"
     path.write_text(json.dumps(document))
 
-    with pytest.raises(OutdatedBaselineError) as raised:
-        read_baseline(path)
-
-    assert raised.value.schema_version == version
+    assert read_baseline(path) == OutdatedBaseline(schema_version=version)
 
 
 @pytest.mark.parametrize(

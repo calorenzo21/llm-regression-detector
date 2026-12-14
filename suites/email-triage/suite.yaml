@@ -13,13 +13,13 @@ scorers:
   # The predicted category must equal the expected one
   category: exact-match
 
-# Drops in accuracy, in percentage points, that raise the Gate status. With 40
-# cases one case is 2.5 points overall; general has 5 cases, so one case is 20
-# points there, which is why a Category collapse takes more than one.
+# Drops in accuracy, in percentage points, past which the Gate status rises.
+# With 40 cases one case is 2.5 points overall; general has 5 cases, so one
+# case is 20 points there, which is why a Category collapse takes more than one.
 thresholds:
-  # Overall accuracy drop that warns
+  # An overall accuracy drop past it warns
   warning: 3
-  # Overall accuracy drop that blocks the merge
+  # An overall accuracy drop past it blocks the merge
   critical: 8
-  # One category's drop that blocks the merge even when overall accuracy rises
+  # One category's drop past it blocks the merge even when overall accuracy rises
   category_collapse: 25

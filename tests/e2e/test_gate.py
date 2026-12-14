@@ -54,7 +54,7 @@ def test_a_warning_passes_and_names_its_signals(email_triage, ollama, gate):
 
     assert result.exit_code == 0
     assert "Gate status: WARNING" in result.stdout
-    assert "WARNING  Overall accuracy dropped 12.50 pts (warning at 3 pts)" in result.stdout
+    assert "WARNING  Overall accuracy dropped 12.50 pts (warning above 3 pts)" in result.stdout
     assert "WARNING  1 Regression (warning at any)" in result.stdout
 
 
@@ -69,8 +69,8 @@ def test_a_critical_regression_blocks_and_explains_itself(email_triage, ollama, 
 
     assert result.exit_code == 1
     assert "Accuracy: 100.00% → 25.00% (-75.00 pts)" in result.stdout
-    assert "CRITICAL Overall accuracy dropped 75.00 pts (critical at 8 pts)" in result.stdout
-    assert "CRITICAL Category collapse in billing: dropped 100.00 pts (critical at 25 pts)" in result.stdout
+    assert "CRITICAL Overall accuracy dropped 75.00 pts (critical above 8 pts)" in result.stdout
+    assert "CRITICAL Category collapse in billing: dropped 100.00 pts (critical above 25 pts)" in result.stdout
     assert "WARNING  6 Regressions (warning at any)" in result.stdout
     assert "Gate status: CRITICAL" in result.stdout
     assert not EMOJI.findall(result.stdout + result.stderr)
@@ -97,7 +97,7 @@ def test_thresholds_come_from_suite_yaml(email_triage, ollama, gate):
     lenient = gate()
 
     assert (strict.exit_code, lenient.exit_code) == (1, 0)
-    assert "Category collapse in billing: dropped 50.00 pts (critical at 25 pts)" in strict.stdout
+    assert "Category collapse in billing: dropped 50.00 pts (critical above 25 pts)" in strict.stdout
 
 
 def test_critical_takes_precedence_over_promotion_required(email_triage, ollama, gate):
@@ -232,6 +232,29 @@ def test_an_unmigrated_run_history_is_an_infrastructure_error_before_any_llm_cal
     assert "regression-detector db upgrade" in result.stderr
 
 
+def test_a_report_that_cannot_be_written_is_an_infrastructure_error(email_triage, ollama, gate, tmp_path):
+    email_triage.baseline()
+    _classify(email_triage, ollama)
+    (tmp_path / "reports" / "email-triage.json").mkdir(parents=True)  # a directory where the JSON report should go
+
+    result = gate()
+
+    assert result.exit_code == 4
+    assert "Could not write the report to reports/email-triage.json" in result.stderr
+
+
+def test_an_unexpected_error_is_an_infrastructure_error_not_a_blocked_gate(email_triage, ollama, gate):
+    email_triage.baseline()
+    _classify(email_triage, ollama)
+    ollama.crashes_classification(email_triage.cases[0].email)
+
+    result = gate(crash_expected=True)
+
+    assert result.exit_code == 4
+    assert "Unexpected error, so there is no gate decision: The transport broke." in result.stderr
+    assert "Traceback" in result.stderr
+
+
 # --- the Variant, the reports and Run history --------------------------------
 
 
@@ -290,6 +313,8 @@ def test_the_reports_go_to_the_output_directory(email_triage, ollama, gate, tmp_
     assert "Reports: out/gate/email-triage.html, out/gate/email-triage.json" in result.stdout
     assert "Regressions (1)</h2>" in html
     assert "Category collapse in billing" in html
+    # The candidate's summary of the regressed case; the Baseline file keeps none
+    assert "<td class='email'>—</td><td class='email'>A one-line summary.</td>" in html
     assert report["status"] == "critical"
     assert report["candidate"]["variant"]["model"] == VARIANT_MODEL
 

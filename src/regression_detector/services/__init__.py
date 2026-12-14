@@ -4,11 +4,10 @@ Each returns a typed summary. The domain types a summary carries and the CLI
 names are re-exported here, so the CLI never imports the domain itself.
 """
 
-from ..domain.baseline_gate import PromotionReason
+from ..domain.baseline_gate import BaselineComparison, PromotionReason
 from ..domain.gate import GateDecision, Signal, TriggeredSignal
 from ..domain.models import CaseDiff, CategoryDelta, GateStatus, RunDiff, RunSummary
 from ..domain.records import RunRecord
-from ..reporting.html import describe_signal
 from .gate import Gate, GateObserver, GateRequest
 from .history import check_drift, list_runs, upgrade_run_history, write_last_run_as_baseline
 from .suite_gate import SuiteGate, SuiteGateObserver, SuiteGateRequest
@@ -29,6 +28,7 @@ from .summaries import (
 
 __all__ = [
     "AlertResult",
+    "BaselineComparison",
     "CaseDiff",
     "CaseProgress",
     "CategoryDelta",
@@ -57,7 +57,6 @@ __all__ = [
     "TriggeredSignal",
     "WrittenBaseline",
     "check_drift",
-    "describe_signal",
     "list_runs",
     "upgrade_run_history",
     "write_last_run_as_baseline",

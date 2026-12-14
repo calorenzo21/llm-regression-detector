@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
-from ..domain.gate import GateDecision, Signal, TriggeredSignal
+from ..domain.baseline_gate import BaselineComparison
 from ..domain.metrics import accuracy, avg_summary_score
 from ..domain.models import CaseDiff, CaseOutcome, CaseResult, Category, Dataset, Difficulty, GateStatus, Run, RunDiff, RunSummary
 from ..domain.records import RunRecord
@@ -68,7 +68,8 @@ def _emails(dataset: Dataset | None, candidate: Run) -> dict[str, str]:
     return {dataset_case.id: dataset_case.email for dataset_case in dataset.cases}
 
 
-def _case_rows(flipped: list[CaseDiff], emails: dict[str, str]) -> str:
+def _case_rows(flipped: list[CaseDiff], emails: dict[str, str], candidate_summaries: dict[str, str] | None = None) -> str:
+    """A row per flipped case. `candidate_summaries` supplies the Candidate run's summaries when its outcomes lack them."""
     rows = []
     for case in flipped:
         email = escape(emails.get(case.candidate.case_id, "—")[:180])
@@ -79,9 +80,15 @@ def _case_rows(flipped: list[CaseDiff], emails: dict[str, str]) -> str:
             f"<td>{case.baseline.predicted_category}</td>"
             f"<td>{case.candidate.predicted_category}</td>"
             f"<td class='email'>{_summary(case.baseline)}</td>"
-            f"<td class='email'>{_summary(case.candidate)}</td></tr>"
+            f"<td class='email'>{_candidate_summary(case, candidate_summaries)}</td></tr>"
         )
     return "\n".join(rows) or "<tr><td colspan='7'>(none)</td></tr>"
+
+
+def _candidate_summary(case: CaseDiff, summaries: dict[str, str] | None) -> str:
+    if summaries is None:
+        return _summary(case.candidate)
+    return escape(summaries.get(case.candidate.case_id, "—")[:140])
 
 
 def _summary(case: CaseOutcome) -> str:
@@ -209,19 +216,23 @@ def generate_html_report(
     return path
 
 
-def write_gate_report(
-    path: Path,
+def render_gate_report(
     candidate: RunRecord,
     baseline: RunRecord,
-    diff: RunDiff,
-    decision: GateDecision,
+    comparison: BaselineComparison,
     emails: dict[str, str],
-) -> Path:
-    """Write the report of a Suite's Candidate run against its Baseline to `path`: what each Run evaluated,
-    the signals behind the Gate status, the scorecard per category, and every case that flipped."""
+    candidate_summaries: dict[str, str],
+) -> str:
+    """The report of a Suite's Candidate run against its Baseline: what each Run evaluated, the signals
+    behind the Gate status, the scorecard per category, and every case that flipped.
+
+    `emails` and `candidate_summaries` map case ids to the Golden dataset's emails and the Candidate
+    run's summaries, which the records leave out.
+    """
+    diff, decision = comparison.diff, comparison.decision
     banner_text, banner_color = _BANNER[decision.status]
-    signals = "".join(f"<li><b>{signal.status.upper()}</b> {escape(describe_signal(signal))}</li>" for signal in decision.signals)
-    html = f"""{_head(f"Regression gate — {candidate.suite.name} — {candidate.created_at:%Y-%m-%d %H:%M}", banner_color)}
+    signals = "".join(f"<li><b>{signal.status.upper()}</b> {escape(signal.describe())}</li>" for signal in decision.signals)
+    return f"""{_head(f"Regression gate — {candidate.suite.name} — {candidate.created_at:%Y-%m-%d %H:%M}", banner_color)}
 <div class="banner">{banner_text} — overall Δ {diff.global_delta * 100:+.2f} pts</div>
 
 <h2>What changed</h2>
@@ -246,34 +257,16 @@ def write_gate_report(
 <h2>🔴 Regressions ({len(diff.regressions)})</h2>
 <table>
   {_CASE_HEADER}
-  {_case_rows(diff.regressions, emails)}
+  {_case_rows(diff.regressions, emails, candidate_summaries)}
 </table>
 
 <h2>🟢 Improvements ({len(diff.improvements)})</h2>
 <table>
   {_CASE_HEADER}
-  {_case_rows(diff.improvements, emails)}
+  {_case_rows(diff.improvements, emails, candidate_summaries)}
 </table>
 
 {_footer()}"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(html, encoding="utf-8")
-    return path
-
-
-def describe_signal(signal: TriggeredSignal) -> str:
-    """A triggered signal in words, with its value and the threshold it reached."""
-    match signal.signal:
-        case Signal.OVERALL_DROP:
-            return f"Overall accuracy dropped {signal.value:.2f} pts ({signal.status} at {signal.threshold:g} pts)"
-        case Signal.CATEGORY_COLLAPSE:
-            return (
-                f"Category collapse in {signal.category}: dropped {signal.value:.2f} pts "
-                f"({signal.status} at {signal.threshold:g} pts)"
-            )
-        case Signal.REGRESSIONS:
-            count = int(signal.value)
-            return f"{count} Regression{'s' if count != 1 else ''} ({signal.status} at any)"
 
 
 def _variant(record: RunRecord) -> str:

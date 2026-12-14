@@ -111,18 +111,29 @@ def test_a_category_collapse_is_critical_even_when_overall_accuracy_rises(factor
     )
 
 
-def test_a_drop_of_exactly_a_threshold_triggers_it(factory):
+def test_a_drop_of_exactly_a_threshold_leaves_it_untriggered(factory):
     # account loses 3 of its 12 cases: exactly 25 pts in the category, and 3 pts over all 100 cases
     outcomes = {f"a{i}": (A, A) for i in range(12)} | {f"b{i}": (B, B) for i in range(88)}
     candidate = factory(outcomes | {f"a{i}": (A, B) for i in range(3)})
 
     decision = decide(diff_runs(factory(outcomes), candidate), THRESHOLDS)
 
+    assert decision.status is GateStatus.WARNING
+    assert decision.signals == (_regressions(3),)
+
+
+def test_a_drop_past_a_threshold_triggers_it(factory):
+    # account loses 4 of its 12 cases: 33.33 pts in the category, and 4 pts over all 100 cases
+    outcomes = {f"a{i}": (A, A) for i in range(12)} | {f"b{i}": (B, B) for i in range(88)}
+    candidate = factory(outcomes | {f"a{i}": (A, B) for i in range(4)})
+
+    decision = decide(diff_runs(factory(outcomes), candidate), THRESHOLDS)
+
     assert decision.status is GateStatus.CRITICAL
     assert decision.signals == (
-        TriggeredSignal(signal=Signal.OVERALL_DROP, status=GateStatus.WARNING, value=3, threshold=3),
-        TriggeredSignal(signal=Signal.CATEGORY_COLLAPSE, status=GateStatus.CRITICAL, value=25, threshold=25, category=A),
-        _regressions(3),
+        TriggeredSignal(signal=Signal.OVERALL_DROP, status=GateStatus.WARNING, value=4, threshold=3),
+        TriggeredSignal(signal=Signal.CATEGORY_COLLAPSE, status=GateStatus.CRITICAL, value=33.333333, threshold=25, category=A),
+        _regressions(4),
     )
 
 

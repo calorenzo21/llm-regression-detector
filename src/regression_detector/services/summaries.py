@@ -171,7 +171,7 @@ class SuiteGateSummary:
     @property
     def status(self) -> GateStatus | None:
         """The Gate status, or None when there was nothing to compare with."""
-        return self.result.decision.status if self.result.decision is not None else None
+        return self.result.comparison.decision.status if self.result.comparison is not None else None
 
     @property
     def promotion_required(self) -> PromotionReason | None:

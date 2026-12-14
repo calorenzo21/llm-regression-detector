@@ -51,6 +51,8 @@ class GateExit(IntEnum):
 
 
 logger = logging.getLogger(__name__)
+# What the log says before the traceback of an exception no code expected
+UNEXPECTED_ERROR = "Unexpected error, so there is no gate decision"
 # The handler the CLI puts on the root logger, named so that a second command in one process replaces it
 LOG_HANDLER = "regression-detector"
 
@@ -150,7 +152,9 @@ def gate(
     Exits 0 when the Gate status is ok or warning, 1 when it is critical, 2 on a
     usage error, 3 when Promotion is required and 4 on an infrastructure error.
     """
-    with _invocation(ctx, output_format, verbose, exit_code_for=_gate_exit_for_error) as cli:
+    with _invocation(
+        ctx, output_format, verbose, exit_code_for=_gate_exit_for_error, unexpected_exit=GateExit.INFRASTRUCTURE_ERROR
+    ) as cli:
         request = SuiteGateRequest(suite=suite, variant=variant, out_dir=out_dir)
         observer = cli.output.suite_gate_observer()
         suite_gate = make_suite_gate(cli.settings, transport=cli.transport)
@@ -271,10 +275,14 @@ def _invocation(
     output_format: OutputFormat,
     verbose: bool,
     exit_code_for: Callable[[RegressionDetectorError], int] = lambda error: EXIT_ERROR,
+    unexpected_exit: int | None = None,
 ) -> Iterator[_Invocation]:
     """The entry point every command goes through: logging, then settings, output and the transport under the clients.
 
     A project error is logged and exits with `exit_code_for` it, 1 by default.
+    Any other exception is a bug: it crashes the command, or, given an
+    `unexpected_exit`, logs its traceback and exits with that code, so that a
+    gate's crash never reads as a critical Gate status.
     """
     configure_logging(verbose)
     runtime = ctx.obj if isinstance(ctx.obj, Runtime) else Runtime()
@@ -287,6 +295,13 @@ def _invocation(
     except RegressionDetectorError as error:
         logger.error("%s", error)
         raise typer.Exit(exit_code_for(error)) from error
+    except typer.Exit:
+        raise
+    except Exception as error:
+        if unexpected_exit is None:
+            raise
+        logger.exception("%s: %s", UNEXPECTED_ERROR, error)
+        raise typer.Exit(unexpected_exit) from error
 
 
 def configure_logging(verbose: bool) -> None:

@@ -2,7 +2,7 @@
 
 import pytest
 
-from regression_detector.domain.baseline_gate import PromotionReason, gate_against_baseline
+from regression_detector.domain.baseline_gate import OutdatedBaseline, PromotionReason, gate_against_baseline
 from regression_detector.domain.models import Category, GateStatus
 from regression_detector.domain.suite import Thresholds
 
@@ -33,8 +33,8 @@ def _other(category: Category) -> Category:
 def test_a_candidate_of_the_baselines_suite_and_variant_is_gated_without_promotion(record):
     result = gate_against_baseline(record(), record(failing={"t2"}), CATEGORIES, THRESHOLDS)
 
-    assert result.decision is not None
-    assert result.decision.status is GateStatus.CRITICAL
+    assert result.comparison is not None
+    assert result.comparison.decision.status is GateStatus.CRITICAL
     assert result.promotion_required is None
 
 
@@ -42,14 +42,21 @@ def test_without_a_baseline_promotion_is_required_and_nothing_is_compared(record
     result = gate_against_baseline(None, record(), CATEGORIES, THRESHOLDS)
 
     assert result.promotion_required is PromotionReason.NO_BASELINE
-    assert (result.diff, result.decision) == (None, None)
+    assert result.comparison is None
+
+
+def test_a_baseline_of_an_outdated_schema_requires_promotion_and_nothing_is_compared(record):
+    result = gate_against_baseline(OutdatedBaseline(schema_version=0), record(), CATEGORIES, THRESHOLDS)
+
+    assert result.promotion_required is PromotionReason.OUTDATED_BASELINE
+    assert result.comparison is None
 
 
 def test_a_changed_suite_version_makes_the_baseline_not_comparable(record):
     result = gate_against_baseline(record(), record(suite_version="suite-v2"), CATEGORIES, THRESHOLDS)
 
     assert result.promotion_required is PromotionReason.SUITE_CHANGED
-    assert (result.diff, result.decision) == (None, None)
+    assert result.comparison is None
 
 
 def test_a_changed_variant_that_passes_requires_promotion_with_its_gate_status(record):
@@ -57,25 +64,25 @@ def test_a_changed_variant_that_passes_requires_promotion_with_its_gate_status(r
     result = gate_against_baseline(baseline, record(failing={"b1"}, fingerprint="variant-b"), CATEGORIES, THRESHOLDS)
 
     assert result.promotion_required is PromotionReason.VARIANT_CHANGED
-    assert result.decision is not None
-    assert result.decision.status is GateStatus.OK
+    assert result.comparison is not None
+    assert result.comparison.decision.status is GateStatus.OK
 
 
 def test_a_changed_variant_that_is_critical_is_blocked_rather_than_promoted(record):
     result = gate_against_baseline(record(), record(failing={"b1"}, fingerprint="variant-b"), CATEGORIES, THRESHOLDS)
 
-    assert result.decision is not None
-    assert result.decision.status is GateStatus.CRITICAL
+    assert result.comparison is not None
+    assert result.comparison.decision.status is GateStatus.CRITICAL
     assert result.promotion_required is None
 
 
 def test_the_comparison_covers_the_suites_categories_with_their_case_counts(record):
     result = gate_against_baseline(record(), record(failing={"b1"}), CATEGORIES, THRESHOLDS)
 
-    assert result.diff is not None
-    assert list(result.diff.categories) == [B, T]
-    assert result.diff.categories[B].cases == 2
-    assert result.diff.categories[B].delta == -0.5
+    assert result.comparison is not None
+    assert list(result.comparison.diff.categories) == [B, T]
+    assert result.comparison.diff.categories[B].cases == 2
+    assert result.comparison.diff.categories[B].delta == -0.5
 
 
 def test_a_record_derives_its_accuracy_and_per_category_scores_from_its_cases(record):

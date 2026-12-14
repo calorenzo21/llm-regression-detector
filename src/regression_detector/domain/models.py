@@ -149,6 +149,13 @@ class CaseDiff(BaseModel):
     candidate: CaseOutcome
 
 
+class CategoryScore(BaseModel):
+    """One category's accuracy in a Run, and how many cases it has."""
+
+    cases: int
+    accuracy: float
+
+
 class CategoryDelta(BaseModel):
     """One category's accuracy in the Baseline and in the Candidate run, and how many cases it has."""
 

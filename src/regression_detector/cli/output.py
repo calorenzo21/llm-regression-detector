@@ -17,18 +17,17 @@ from rich.table import Table
 from rich.text import Text
 
 from ..services import (
+    BaselineComparison,
     CaseDiff,
     CaseProgress,
     Comparison,
     DriftCheck,
     EvaluationStart,
-    GateDecision,
     GateObserver,
     GateOutcome,
     GateStatus,
     GateSummary,
     PromotionReason,
-    RunDiff,
     RunMetrics,
     RunRecord,
     RunSummary,
@@ -36,7 +35,6 @@ from ..services import (
     SuiteGateObserver,
     SuiteGateSummary,
     WrittenBaseline,
-    describe_signal,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,14 +117,14 @@ class TextOutput:
         console, candidate, result = self._console, summary.candidate, summary.result
         console.print(Text.assemble(("Accuracy: ", "bold"), f"{candidate.accuracy:.2%}"))
         console.print()
-        if summary.baseline is None or result.diff is None or result.decision is None:
+        if summary.baseline is None or result.comparison is None:
             by_category = _table(["Category", "Cases", "Accuracy"], right_aligned=2)
             for category, score in candidate.categories.items():
                 by_category.add_row(category, str(score.cases), f"{score.accuracy:.2%}")
             console.print(by_category)
             console.print()
         else:
-            _suite_comparison(console, summary.baseline, result.diff, result.decision)
+            _suite_comparison(console, summary.baseline, result.comparison)
         if summary.promotion_required is not None:
             console.print(_promotion_required(summary), style="bold yellow")
             console.print()
@@ -308,21 +306,7 @@ class _TextGateObserver:
             self._console.print(f"Mean summary score (Judge): {diff.summary_score_delta:+.2f} of 5")
         self._console.print()
 
-        for title, cases in (("Regressions", diff.regressions), ("Improvements", diff.improvements)):
-            if not cases:
-                self._console.print(f"{title}: none")
-                continue
-            self._console.print(f"{title} ({len(cases)})", style="bold")
-            table = _table(["Case", "Expected", "Baseline", "Candidate"])
-            for case in cases:
-                table.add_row(
-                    case.candidate.case_id,
-                    case.candidate.expected_category,
-                    case.baseline.predicted_category,
-                    case.candidate.predicted_category,
-                )
-            self._console.print(table)
-        self._console.print()
+        _flipped_cases(self._console, diff.regressions, diff.improvements)
 
         by_category = _table(["Category", "Accuracy delta"], right_aligned=1)
         for category, delta in diff.delta_per_category.items():
@@ -398,8 +382,9 @@ def _flipped_case_document(case: CaseDiff) -> dict[str, str]:
     }
 
 
-def _suite_comparison(console: Console, baseline: RunRecord, diff: RunDiff, decision: GateDecision) -> None:
+def _suite_comparison(console: Console, baseline: RunRecord, comparison: BaselineComparison) -> None:
     """The Candidate run against its Baseline: accuracy, each category with its cases, the flipped cases and the signals."""
+    diff, decision = comparison.diff, comparison.decision
     console.rule("Candidate run against its Baseline")
     console.print(
         f"Baseline: Run of {baseline.created_at:%Y-%m-%d %H:%M} UTC, commit {(baseline.source_commit or '-')[:12]}, "
@@ -430,7 +415,7 @@ def _suite_comparison(console: Console, baseline: RunRecord, diff: RunDiff, deci
     if decision.signals:
         console.print("Signals", style="bold")
         for signal in decision.signals:
-            console.print(Text.assemble(f"  {signal.status.upper():<9}", describe_signal(signal)))
+            console.print(Text.assemble(f"  {signal.status.upper():<9}", signal.describe()))
         console.print()
     console.print(Text.assemble(("Gate status: ", "bold"), (decision.status.upper(), _STATUS_STYLE[decision.status])))
     console.print()

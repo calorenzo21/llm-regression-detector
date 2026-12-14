@@ -11,9 +11,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ..domain.baseline_gate import OutdatedBaseline
 from ..domain.models import Run
 from ..domain.records import RunRecord
-from ..exceptions import OutdatedBaselineError, SuiteFileError
+from ..exceptions import SuiteFileError
 from .validation import describe
 
 BASELINE_FILE = "baseline.json"
@@ -24,11 +25,10 @@ SCHEMA_VERSION = 1
 _KEY_ORDER = ("schema_version", "suite", "variant", "run_id", "created_at", "source_commit", "accuracy", "categories", "cases")
 
 
-def read_baseline(path: Path) -> RunRecord | None:
-    """The Baseline in `path`, or None when there is no such file.
+def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:
+    """The Baseline in `path`: None when there is no such file, and OutdatedBaseline for one of another schema version.
 
-    Raises OutdatedBaselineError for a file of another schema version, and
-    SuiteFileError for a file that doesn't parse.
+    Raises SuiteFileError for a file that doesn't parse.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -41,7 +41,7 @@ def read_baseline(path: Path) -> RunRecord | None:
     if not isinstance(document, dict):
         raise SuiteFileError(f"{path} is malformed: a Baseline is a JSON object.")
     if document.get("schema_version") != SCHEMA_VERSION:
-        raise OutdatedBaselineError(str(path), document.get("schema_version"))
+        return OutdatedBaseline(schema_version=document.get("schema_version"))
     try:
         return RunRecord.model_validate(document)
     except ValidationError as error:

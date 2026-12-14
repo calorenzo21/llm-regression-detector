@@ -24,15 +24,15 @@ def _digest(content: Any) -> str:
 
 
 class Thresholds(BaseModel):
-    """How far accuracy may drop, in percentage points, before the gate warns or blocks."""
+    """How far accuracy may drop, in percentage points, before the gate warns or blocks: a drop past them triggers."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # A drop in overall accuracy that warns
+    # A drop in overall accuracy past it warns
     warning: float = Field(default=3, ge=0, le=100)
-    # A drop in overall accuracy that blocks
+    # A drop in overall accuracy past it blocks
     critical: float = Field(default=8, ge=0, le=100)
-    # A single category's drop that blocks even when overall accuracy rises: a Category collapse
+    # A single category's drop past it blocks even when overall accuracy rises: a Category collapse
     category_collapse: float = Field(default=25, ge=0, le=100)
 
 

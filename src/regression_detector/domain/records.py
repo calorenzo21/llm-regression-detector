@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from .metrics import accuracy
-from .models import CaseOutcome, Category, Run
+from .metrics import accuracy, category_scores
+from .models import CaseOutcome, Category, CategoryScore, Run
 from .suite import Parameters, Provider, Suite, Variant
 
 
@@ -43,13 +43,6 @@ class VariantRecord(BaseModel):
             parameters=variant.parameters,
             fingerprint=variant.fingerprint,
         )
-
-
-class CategoryScore(BaseModel):
-    """One category's accuracy in a Run, and how many cases it has."""
-
-    cases: int
-    accuracy: float
 
 
 class RunRecord(BaseModel):
@@ -92,11 +85,4 @@ class RunRecord(BaseModel):
     def categories(self) -> dict[Category, CategoryScore]:
         """Each category the cases expect, in the order Category declares them."""
         present = {case.expected_category for case in self.cases}
-        return {
-            category: CategoryScore(
-                cases=sum(1 for case in self.cases if case.expected_category == category),
-                accuracy=accuracy(self.cases, category),
-            )
-            for category in Category
-            if category in present
-        }
+        return category_scores(self.cases, [category for category in Category if category in present])

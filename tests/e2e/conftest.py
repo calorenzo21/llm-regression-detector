@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from typer.testing import CliRunner
 
 from regression_detector.cli import Runtime, app
+from regression_detector.cli.commands import UNEXPECTED_ERROR
 from regression_detector.config import Settings, get_settings
 from regression_detector.domain.models import CaseOutcome, CaseResult, Category, DatasetCase, Difficulty, Run
 from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
@@ -88,12 +89,15 @@ def run_cli(http: FakeHTTP) -> Callable[..., CliResult]:
     """Run the CLI through Typer's runner, with the fake transport under every client."""
     runner = CliRunner()
 
-    def run(*args: str) -> CliResult:
+    def run(*args: str, crash_expected: bool = False) -> CliResult:
         get_settings.cache_clear()  # each invocation is a fresh process in real use
         result = runner.invoke(app, list(args), obj=Runtime(transport=http))
         # The runner turns a crash into exit code 1; a test must not mistake it for a handled error
         if result.exception is not None and not isinstance(result.exception, SystemExit):
             raise result.exception
+        # gate turns a crash into exit code 4 and logs it; a test must not mistake that for a handled error either
+        if UNEXPECTED_ERROR in result.stderr and not crash_expected:
+            pytest.fail(f"The command crashed:\n{result.stderr}")
         return CliResult(result.exit_code, result.stdout, result.stderr)
 
     return run
@@ -282,7 +286,7 @@ def gate(run_cli: Callable[..., CliResult]) -> Callable[..., CliResult]:
     """gate email-triage, on a migrated Run history."""
     run_cli("db", "upgrade")
 
-    def run(*extra: str) -> CliResult:
-        return run_cli("gate", "email-triage", *extra)
+    def run(*extra: str, crash_expected: bool = False) -> CliResult:
+        return run_cli("gate", "email-triage", *extra, crash_expected=crash_expected)
 
     return run

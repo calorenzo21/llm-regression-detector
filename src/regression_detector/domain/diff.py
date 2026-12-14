@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from .metrics import accuracy, avg_summary_score
+from .metrics import accuracy, avg_summary_score, category_scores
 from .models import CaseDiff, CaseOutcome, Category, CategoryDelta, Run, RunDiff
 
 
@@ -24,6 +24,7 @@ def diff_cases(baseline: Sequence[CaseOutcome], candidate: Sequence[CaseOutcome]
         if not baseline_by_id[case.case_id].success and case.success
     ]
 
+    baseline_scores, candidate_scores = category_scores(baseline, categories), category_scores(candidate, categories)
     return RunDiff(
         regressions=regressions,
         improvements=improvements,
@@ -31,9 +32,9 @@ def diff_cases(baseline: Sequence[CaseOutcome], candidate: Sequence[CaseOutcome]
         candidate_accuracy=accuracy(candidate),
         categories={
             category: CategoryDelta(
-                cases=sum(1 for case in candidate if case.expected_category == category),
-                baseline_accuracy=accuracy(baseline, category),
-                candidate_accuracy=accuracy(candidate, category),
+                cases=candidate_scores[category].cases,
+                baseline_accuracy=baseline_scores[category].accuracy,
+                candidate_accuracy=candidate_scores[category].accuracy,
             )
             for category in categories
         },

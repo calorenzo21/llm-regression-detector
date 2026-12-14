@@ -22,14 +22,6 @@ class SuiteFileError(UsageError):
     """A Suite's file is missing or malformed: its suite.yaml, Golden dataset, prompt, variant.yaml or Baseline."""
 
 
-class OutdatedBaselineError(RegressionDetectorError):
-    """The Baseline file has a schema this version of the gate doesn't read, so only a Promotion replaces it."""
-
-    def __init__(self, path: str, schema_version: object) -> None:
-        super().__init__(f"{path} has Baseline schema version {schema_version}, which this version of the gate doesn't read.")
-        self.schema_version = schema_version
-
-
 class InvalidOutputError(RegressionDetectorError):
     """The LLM answered, but its answer does not parse into the requested schema."""
 
@@ -40,6 +32,10 @@ class InfrastructureError(RegressionDetectorError):
 
 class LLMTransportError(InfrastructureError):
     """The LLM provider could not be reached, or refused the call."""
+
+
+class ReportError(InfrastructureError):
+    """A report could not be written where it was asked for."""
 
 
 class NotificationError(InfrastructureError):
