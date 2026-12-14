@@ -90,6 +90,25 @@ Además: **cualquier** regresión individual marca al menos WARNING (churn), aun
 neto sea positivo. Con 40 casos, 1 caso = 2.5 pts — el tamaño del dataset define la
 resolución de la métrica.
 
+## Latencia, tokens y coste (Footprint)
+
+Cada Run guarda la latencia y los tokens de cada llamada. `gate` muestra su **Footprint** (latencia
+p50/p95, tokens totales y coste estimado) en texto, JSON y HTML, con su delta contra el del Baseline.
+El Footprint **nunca cambia el Gate status**: informa, no bloquea.
+
+El coste estimado sale del `price` del `variant.yaml`, en USD por millón de tokens de entrada y de salida.
+Queda fuera del Variant fingerprint, así que cambiar solo el precio no pide Promotion:
+
+```yaml
+price:
+  input_usd_per_mtok: 0     # Ollama local no cobra por token
+  output_usd_per_mtok: 0
+```
+
+Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavailable`. Lo mismo pasa con
+cualquier cifra de un Baseline promovido antes de que existiera el Footprint: el gate la muestra
+`unavailable` en vez de fallar, hasta la siguiente Promotion.
+
 ## Decisiones de arquitectura (con su porqué)
 
 - **Prompts en YAML versionados por hash + versión declarada.** El campo `version` es

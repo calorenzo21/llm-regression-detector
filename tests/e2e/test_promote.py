@@ -4,6 +4,7 @@ Exit codes: 0 promoted, 1 refused, 2 usage error, 4 when the Baseline can't be w
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,18 @@ def test_after_promotion_gating_the_same_variant_passes(email_triage, ollama, ga
     assert second.exit_code == 0
     assert "Gate status: OK" in second.stdout
     assert "Promotion required" not in second.stdout
+
+
+def test_the_promoted_baseline_keeps_its_footprint_for_the_next_gate_to_compare(email_triage, ollama, gate, run_cli):
+    email_triage.priced((100, 500))
+    classify(email_triage, ollama)
+    gate()
+
+    run_cli("promote", "email-triage", "--run", RUN_FILE)
+    second = gate()
+
+    assert re.search(r"Tokens\s+1,200\s+1,200\s+\+0", second.stdout)
+    assert re.search(r"Estimated cost\s+\$0\.2160\s+\$0\.2160\s+\+\$0\.0000", second.stdout)
 
 
 def test_a_run_of_an_older_suite_version_is_refused(email_triage, ollama, gate, run_cli):

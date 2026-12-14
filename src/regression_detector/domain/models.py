@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import TypedDict
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
 
 
 # ======= PROMPT ENTITY ===============
@@ -58,6 +58,15 @@ class CallStats(BaseModel):
     output_tokens: int | None = None
 
 
+class Price(BaseModel):
+    """What a Variant's provider charges, in USD per million input tokens and per million output tokens."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    input_usd_per_mtok: float = Field(ge=0)
+    output_usd_per_mtok: float = Field(ge=0)
+
+
 # ======================================
 
 
@@ -97,13 +106,20 @@ class JudgeVerdict(BaseModel):
 
 # ========== CASE RESULT ================
 class CaseOutcome(BaseModel):
-    """How one case of a Run came out: what the Baseline file records of it, and all the gate compares."""
+    """How one case of a Run came out, and what its call took: what the Baseline file records of it.
+
+    The gate compares the outcomes; the call's figures make the Run's Footprint.
+    """
 
     case_id: str
     expected_category: Category
     predicted_category: Category
     success: bool
     difficulty: Difficulty
+    # None where the provider didn't report them, or the record predates Footprints
+    latency_ms: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class CaseResult(CaseOutcome):
@@ -112,9 +128,6 @@ class CaseResult(CaseOutcome):
     run_id: UUID
     expected_summary: str
     predicted_summary: str
-    latency_ms: float | None = None
-    input_tokens: int | None = None
-    output_tokens: int | None = None
     summary_score: int | None = None
 
 
@@ -134,6 +147,9 @@ class Run(BaseModel):
     variant_fingerprint: str | None = None
     provider: str | None = None
     source_commit: str | None = None
+    # The Price the Variant declared, which with each case's tokens gives the Estimated cost.
+    # None when it declared none, and for the Runs stored before Prices existed.
+    price: Price | None = None
     result_cases: list[CaseResult]
 
 
@@ -165,6 +181,55 @@ class CategoryDelta(BaseModel):
     @property
     def delta(self) -> float:
         return self.candidate_accuracy - self.baseline_accuracy
+
+
+class Footprint(BaseModel):
+    """What a Run's calls took: latency p50 and p95, total tokens and Estimated cost. None where a figure is unavailable."""
+
+    model_config = ConfigDict(frozen=True)
+
+    latency_p50_ms: float | None
+    latency_p95_ms: float | None
+    total_tokens: int | None
+    estimated_cost_usd: float | None
+
+
+class FigureDelta(BaseModel):
+    """One Footprint figure in the Baseline and in the Candidate run. None where a Run lacks it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # int | float keeps a count of tokens an int
+    baseline: int | float | None
+    candidate: int | float | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def delta(self) -> int | float | None:
+        """The Candidate run's figure minus the Baseline's, unavailable unless both have it."""
+        if self.baseline is None or self.candidate is None:
+            return None
+        return self.candidate - self.baseline
+
+
+class FootprintDelta(BaseModel):
+    """Each Footprint figure in the Baseline and in the Candidate run, in the order Footprint declares them."""
+
+    model_config = ConfigDict(frozen=True)
+
+    latency_p50_ms: FigureDelta
+    latency_p95_ms: FigureDelta
+    total_tokens: FigureDelta
+    estimated_cost_usd: FigureDelta
+
+    @classmethod
+    def between(cls, baseline: Footprint, candidate: Footprint) -> FootprintDelta:
+        return cls.model_validate(
+            {
+                name: FigureDelta(baseline=getattr(baseline, name), candidate=getattr(candidate, name))
+                for name in Footprint.model_fields
+            }
+        )
 
 
 class RunDiff(BaseModel):

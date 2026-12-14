@@ -3,7 +3,8 @@
 # Promotion before it can merge.
 #
 # The Variant fingerprint hashes the prompt's content, the provider, the model
-# and the parameters.
+# and the parameters. The price is left out of it: changing only the price
+# keeps the Baseline's Variant.
 
 # Relative to this file
 prompt: prompts/classifier_v1.yaml
@@ -12,3 +13,9 @@ model: qwen2.5:7b
 parameters:
   # Deterministic answers, so a delta between Runs is signal rather than sampling noise
   temperature: 0
+
+# What the provider charges, in USD per million tokens, for the Estimated cost.
+# Ollama runs locally and charges nothing per token.
+price:
+  input_usd_per_mtok: 0
+  output_usd_per_mtok: 0

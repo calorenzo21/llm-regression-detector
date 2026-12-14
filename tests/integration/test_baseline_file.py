@@ -6,7 +6,8 @@ import re
 import pytest
 
 from regression_detector.domain.baseline_gate import OutdatedBaseline
-from regression_detector.domain.models import Category
+from regression_detector.domain.models import CallStats, Category, Footprint, Price
+from regression_detector.domain.records import RunRecord
 from regression_detector.exceptions import SuiteFileError
 from regression_detector.repositories.baseline_file import read_baseline, write_baseline
 
@@ -22,9 +23,14 @@ def test_a_written_baseline_reads_back_unchanged(tmp_path, record_factory):
     assert read_baseline(path) == record
 
 
-def test_the_baseline_file_records_the_suite_the_variant_the_scores_and_their_origin(tmp_path, record_factory):
+def test_the_baseline_file_records_the_suite_the_variant_the_scores_the_footprint_and_their_origin(tmp_path, record_factory):
     record = record_factory(
-        {"b1": (B, B), "b2": (B, G), "g1": (G, G)}, suite_version="sv", fingerprint="fp", source_commit="c0ffee"
+        {"b1": (B, B), "b2": (B, G), "g1": (G, G)},
+        suite_version="sv",
+        fingerprint="fp",
+        source_commit="c0ffee",
+        calls=[CallStats(latency_ms=ms, input_tokens=100, output_tokens=10) for ms in (200, 300, 400)],
+        price=Price(input_usd_per_mtok=1, output_usd_per_mtok=5),
     )
     path = tmp_path / "baseline.json"
 
@@ -38,19 +44,68 @@ def test_the_baseline_file_records_the_suite_the_variant_the_scores_and_their_or
         "provider": "ollama",
         "model": "test-model",
         "parameters": {"temperature": 0.0},
+        "price": {"input_usd_per_mtok": 1.0, "output_usd_per_mtok": 5.0},
         "fingerprint": "fp",
     }
     assert document["accuracy"] == pytest.approx(2 / 3)
     assert document["categories"] == {"billing": {"cases": 2, "accuracy": 0.5}, "general": {"cases": 1, "accuracy": 1.0}}
+    # 300 input tokens at $1 per million and 30 output tokens at $5 per million
+    assert document["footprint"] == {
+        "latency_p50_ms": 300.0,
+        "latency_p95_ms": pytest.approx(390.0),
+        "total_tokens": 330,
+        "estimated_cost_usd": pytest.approx(0.00045),
+    }
     assert document["cases"][1] == {
         "case_id": "b2",
         "expected_category": "billing",
         "predicted_category": "general",
         "success": False,
         "difficulty": "easy",
+        "latency_ms": 300.0,
+        "input_tokens": 100,
+        "output_tokens": 10,
     }
     assert (document["source_commit"], document["created_at"]) == ("c0ffee", "2026-01-01T00:00:00Z")
     assert document["run_id"] == str(record.run_id)
+
+
+# A Baseline file as Promotion wrote it before Footprints: no Price, and no figures in its cases
+PRE_FOOTPRINT_BASELINE = {
+    "schema_version": 1,
+    "suite": {"name": "email-triage", "version": "sv"},
+    "variant": {
+        "prompt_file": "prompts/classifier_v1.yaml",
+        "provider": "ollama",
+        "model": "qwen2.5:7b",
+        "parameters": {"temperature": 0.0},
+        "fingerprint": "fp",
+    },
+    "run_id": "7811ed14-56e5-49f5-a2fb-51cd834e340b",
+    "created_at": "2026-12-14T19:44:57.588813Z",
+    "source_commit": "9b3fb150fa350d708c4e7e5359d62f58b31e492c",
+    "accuracy": 1.0,
+    "categories": {"billing": {"cases": 1, "accuracy": 1.0}},
+    "cases": [
+        {
+            "case_id": "billing-001",
+            "expected_category": "billing",
+            "predicted_category": "billing",
+            "success": True,
+            "difficulty": "easy",
+        }
+    ],
+}
+
+
+def test_a_baseline_from_before_footprints_reads_with_its_footprint_unavailable(tmp_path):
+    path = tmp_path / "baseline.json"
+    path.write_text(json.dumps(PRE_FOOTPRINT_BASELINE))
+
+    baseline = read_baseline(path)
+
+    assert isinstance(baseline, RunRecord)
+    assert baseline.footprint == Footprint(latency_p50_ms=None, latency_p95_ms=None, total_tokens=None, estimated_cost_usd=None)
 
 
 def test_a_missing_file_is_no_baseline(tmp_path):

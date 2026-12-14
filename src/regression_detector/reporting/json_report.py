@@ -8,7 +8,7 @@ from ..domain.records import GatedRun, RunRecord
 
 
 def gate_document(candidate: RunRecord, baseline: RunRecord | None, result: GateResult) -> dict[str, Any]:
-    """The Gate status and its signals, what Promotion requires, both Runs and their comparison.
+    """The Gate status and its signals, what Promotion requires, both Runs with their Footprints, and their comparison.
 
     The Gate status and the Candidate run are a GatedRun, the Run file promote
     reads back: the Candidate run is recorded whole, as a Baseline file would
@@ -42,6 +42,8 @@ def _comparison(comparison: BaselineComparison) -> dict[str, Any]:
         },
         "regressions": [_flipped_case(case) for case in diff.regressions],
         "improvements": [_flipped_case(case) for case in diff.improvements],
+        # Each figure in both Runs and its delta, None where either Run lacks it
+        "footprint": comparison.footprint.model_dump(mode="json"),
     }
 
 

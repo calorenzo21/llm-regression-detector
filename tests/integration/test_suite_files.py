@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from regression_detector.domain.models import Category, Difficulty
+from regression_detector.domain.models import Category, Difficulty, Price
 from regression_detector.domain.suite import Provider, Thresholds
 from regression_detector.exceptions import SuiteFileError, UsageError
 from regression_detector.repositories.suite_files import file_hash, load_dataset, load_prompt, load_suite, load_variant
@@ -83,6 +83,20 @@ def test_a_variant_loads_its_prompt_from_a_path_relative_to_itself(suite_dir):
     assert variant.prompt.system_prompt == "Classify emails.\n"
 
 
+PRICE_YAML = "price:\n  input_usd_per_mtok: 1\n  output_usd_per_mtok: 5\n"
+
+
+@pytest.mark.parametrize(
+    ("declared", "price"),
+    [(PRICE_YAML, Price(input_usd_per_mtok=1, output_usd_per_mtok=5)), ("", None)],
+    ids=["declared", "not declared"],
+)
+def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared, price):
+    (suite_dir / "variant.yaml").write_text(VARIANT_YAML + declared)
+
+    assert load_variant(suite_dir / "variant.yaml").price == price
+
+
 @pytest.mark.parametrize(
     ("file", "content", "message"),
     [
@@ -131,8 +145,10 @@ def test_a_directory_without_suite_yaml_is_no_suite(tmp_path):
         (VARIANT_YAML.replace("temperature", "top_k"), "parameters.top_k"),
         (VARIANT_YAML.replace("classifier_v1", "classifier_v9"), "classifier_v9.yaml"),
         ("prompt: prompts/classifier_v1.yaml\n", "model"),
+        (VARIANT_YAML + PRICE_YAML.replace(": 1", ": -1"), "price.input_usd_per_mtok"),
+        (VARIANT_YAML + "price:\n  input_usd_per_mtok: 1\n", "price.output_usd_per_mtok"),
     ],
-    ids=["unknown provider", "unknown parameter", "missing prompt file", "no model"],
+    ids=["unknown provider", "unknown parameter", "missing prompt file", "no model", "negative price", "half a price"],
 )
 def test_a_malformed_variant_is_a_usage_error_naming_the_problem(suite_dir, content, message):
     (suite_dir / "variant.yaml").write_text(content)

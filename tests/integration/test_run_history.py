@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
-from regression_detector.domain.models import Category
+from regression_detector.domain.models import Category, Price
 from regression_detector.exceptions import RunHistoryError, RunHistoryNotMigratedError
 from regression_detector.repositories.run_history import RunHistory
 
@@ -45,6 +45,18 @@ def test_a_run_of_a_suite_reads_back_with_its_suite_variant_and_source_commit(hi
     history.save(run)
 
     assert history.latest_run() == run
+
+
+def test_a_run_reads_back_with_the_price_of_its_variant(history, factory):
+    # With each call's latency and tokens, which every case result keeps, it is all a Footprint derives from
+    price = Price(input_usd_per_mtok=0.8, output_usd_per_mtok=4)
+    run = factory({"c1": (B, B)}).model_copy(update={"price": price})
+
+    history.save(run)
+    stored = history.latest_run()
+
+    assert stored.price == price
+    assert stored == run
 
 
 def _at(run, day: int):

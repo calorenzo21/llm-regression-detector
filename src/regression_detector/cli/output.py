@@ -6,7 +6,7 @@ Diagnostics are not output: they go to stderr through logging.
 import dataclasses
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -21,6 +21,8 @@ from ..services import (
     CaseDiff,
     CaseProgress,
     DriftCheck,
+    Footprint,
+    FootprintDelta,
     GateStatus,
     PromotionReason,
     PromotionRefusal,
@@ -85,6 +87,8 @@ class TextOutput:
             for category, score in candidate.categories.items():
                 by_category.add_row(category, str(score.cases), f"{score.accuracy:.2%}")
             console.print(by_category)
+            console.print()
+            console.print(_footprint(candidate.footprint))
             console.print()
         else:
             _suite_comparison(console, summary.baseline, result.comparison)
@@ -216,6 +220,9 @@ def _suite_comparison(console: Console, baseline: RunRecord, comparison: Baselin
     console.print(by_category)
     console.print()
 
+    console.print(_footprint_comparison(comparison.footprint))
+    console.print()
+
     _flipped_cases(console, diff.regressions, diff.improvements)
 
     if decision.signals:
@@ -225,6 +232,54 @@ def _suite_comparison(console: Console, baseline: RunRecord, comparison: Baselin
         console.print()
     console.print(Text.assemble(("Gate status: ", "bold"), (decision.status.upper(), _STATUS_STYLE[decision.status])))
     console.print()
+
+
+def _milliseconds(value: float) -> str:
+    return f"{value:,.0f} ms"
+
+
+def _tokens(value: float) -> str:
+    return f"{value:,.0f}"
+
+
+def _usd(value: float) -> str:
+    return f"${value:.4f}"
+
+
+# Each Footprint figure, by its field: its label, and how to show a value of it
+_FIGURES: tuple[tuple[str, str, Callable[[float], str]], ...] = (
+    ("latency_p50_ms", "Latency p50", _milliseconds),
+    ("latency_p95_ms", "Latency p95", _milliseconds),
+    ("total_tokens", "Tokens", _tokens),
+    ("estimated_cost_usd", "Estimated cost", _usd),
+)
+
+
+def _figure(value: float | None, unit: Callable[[float], str], signed: bool = False) -> str:
+    """A Footprint figure in its unit, or "unavailable"; `signed` shows a delta's sign, + for none."""
+    if value is None:
+        return "unavailable"
+    sign = "-" if value < 0 else "+" if signed else ""
+    return sign + unit(abs(value))
+
+
+def _footprint(footprint: Footprint) -> Table:
+    """Each Footprint figure of a Candidate run that has no Baseline to compare with."""
+    table = _table(["Footprint", "Candidate"], right_aligned=1)
+    for name, label, unit in _FIGURES:
+        table.add_row(label, _figure(getattr(footprint, name), unit))
+    return table
+
+
+def _footprint_comparison(footprint: FootprintDelta) -> Table:
+    """Each Footprint figure of the Baseline and the Candidate run, and its delta."""
+    table = _table(["Footprint", "Baseline", "Candidate", "Delta"], right_aligned=3)
+    for name, label, unit in _FIGURES:
+        figure = getattr(footprint, name)
+        table.add_row(
+            label, _figure(figure.baseline, unit), _figure(figure.candidate, unit), _figure(figure.delta, unit, signed=True)
+        )
+    return table
 
 
 def _flipped_cases(console: Console, regressions: list[CaseDiff], improvements: list[CaseDiff]) -> None:

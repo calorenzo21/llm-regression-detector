@@ -31,6 +31,10 @@ _Avoid_: config, candidate
 The identity of a **Variant**: a hash of its prompt's content, provider, model and parameters. A **Candidate run** of another fingerprint than its **Baseline**'s needs **Promotion** to pass.
 _Avoid_: prompt version, prompt hash
 
+**Price**:
+What a **Variant**'s provider charges per million input tokens and per million output tokens, as its variant.yaml declares it. It is left out of the **Variant fingerprint**: it changes what the calls cost, not what the model sees.
+_Avoid_: rate, pricing
+
 ## Runs and gating
 
 **Run**:
@@ -85,6 +89,16 @@ _Avoid_: unstable case, noisy case
 
 **Run history**:
 Every stored **Run**, kept to inspect trends and never used for gating.
+
+## Footprint
+
+**Footprint**:
+What a **Run**'s calls took: their latency p50 and p95, their total tokens and their **Estimated cost**. It is reported against the **Baseline**'s and never changes the **Gate status**.
+_Avoid_: usage, performance, stats
+
+**Estimated cost**:
+A **Run**'s input and output tokens priced at its **Variant**'s **Price**. Unavailable when the Variant declares no Price or a call reported no tokens.
+_Avoid_: cost, spend
 
 ## Drift
 

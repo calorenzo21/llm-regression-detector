@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from regression_detector.cli import Runtime, app
 from regression_detector.cli.commands import UNEXPECTED_ERROR
 from regression_detector.config import Settings, get_settings
-from regression_detector.domain.models import CaseOutcome, Category, DatasetCase, Difficulty
+from regression_detector.domain.models import CallStats, CaseOutcome, Category, DatasetCase, Difficulty
 from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
 from regression_detector.repositories.baseline_file import write_baseline
 from regression_detector.repositories.suite_files import load_suite, load_variant
@@ -115,8 +115,13 @@ LENIENT_THRESHOLDS = "thresholds:\n  warning: 3\n  critical: 20\n  category_coll
 VARIANT_MODEL = "variant-model"
 
 
-def variant_yaml(model: str = VARIANT_MODEL, temperature: float = 0) -> str:
-    return f"prompt: prompts/classifier_v1.yaml\nprovider: ollama\nmodel: {model}\nparameters:\n  temperature: {temperature}\n"
+def variant_yaml(model: str = VARIANT_MODEL, temperature: float = 0, price: tuple[float, float] | None = None) -> str:
+    """A variant.yaml on the Suite's prompt; `price` is in USD per million input and output tokens."""
+    declared = f"prompt: prompts/classifier_v1.yaml\nprovider: ollama\nmodel: {model}\n"
+    declared += f"parameters:\n  temperature: {temperature}\n"
+    if price is not None:
+        declared += f"price:\n  input_usd_per_mtok: {price[0]}\n  output_usd_per_mtok: {price[1]}\n"
+    return declared
 
 
 @dataclass(frozen=True)
@@ -136,9 +141,16 @@ class SuiteDirectory:
         path.write_text(variant_yaml(model, temperature))
         return path
 
-    def baseline(self, predicted: dict[str, Category] | None = None, variant: Path | None = None) -> Path:
+    def priced(self, price: tuple[float, float]) -> None:
+        """Declare a Price in the Suite's variant.yaml, in USD per million input and output tokens."""
+        (self.directory / "variant.yaml").write_text(variant_yaml(price=price))
+
+    def baseline(
+        self, predicted: dict[str, Category] | None = None, variant: Path | None = None, call: CallStats | None = None
+    ) -> Path:
         """Write the Suite's Baseline: a Run of `variant`, the Suite's own by default, that predicted
-        `predicted[case_id]` for each case, every case right by default."""
+        `predicted[case_id]` for each case, every case right by default. Every case's call measured
+        `call`; without it, the cases measured nothing."""
         predicted = predicted or self.all_correct()
         record = RunRecord(
             run_id=uuid.uuid4(),
@@ -153,11 +165,23 @@ class SuiteDirectory:
                     predicted_category=predicted[case.id],
                     success=predicted[case.id] == case.expected_category,
                     difficulty=case.difficulty,
+                    # CallStats names its figures as a case records them
+                    **(call.model_dump() if call is not None else {}),
                 )
                 for case in self.cases
             ),
         )
         write_baseline(record, self.baseline_file)
+        return self.baseline_file
+
+    def baseline_from_before_footprints(self) -> Path:
+        """Write the Suite's Baseline, every case right, as Promotion wrote it before Footprints:
+        no Price, no figures in its cases and no Footprint."""
+        document = json.loads(self.baseline().read_text())
+        del document["footprint"], document["variant"]["price"]
+        for case in document["cases"]:
+            del case["latency_ms"], case["input_tokens"], case["output_tokens"]
+        self.baseline_file.write_text(json.dumps(document, indent=2))
         return self.baseline_file
 
     def all_correct(self) -> dict[str, Category]:

@@ -9,6 +9,8 @@ import re
 import httpx
 import pytest
 
+from regression_detector.domain.models import CallStats
+
 from .conftest import LENIENT_THRESHOLDS, SUITE_YAML, VARIANT_MODEL, classify
 
 # Pictographs, dingbats such as the check mark, and the selector that turns a symbol into an emoji
@@ -19,8 +21,8 @@ def _one_regression(email_triage, ollama):
     classify(email_triage, ollama, except_for={"billing-001": "technical"})
 
 
-def _category_row(output: str, *cells: str) -> bool:
-    """Whether the per-category table has a row with `cells` in order."""
+def _table_row(output: str, *cells: str) -> bool:
+    """Whether a table has a row with `cells` in order."""
     return re.search(r"\s+".join(re.escape(cell) for cell in cells), output) is not None
 
 
@@ -75,9 +77,9 @@ def test_the_per_category_table_shows_each_categorys_cases(email_triage, ollama,
 
     result = gate()
 
-    assert _category_row(result.stdout, "Category", "Cases", "Baseline", "Candidate", "Delta")
-    assert _category_row(result.stdout, "billing", "2", "100.00%", "0.00%", "-100.00 pts")
-    assert _category_row(result.stdout, "general", "2", "100.00%", "100.00%", "+0.00 pts")
+    assert _table_row(result.stdout, "Category", "Cases", "Baseline", "Candidate", "Delta")
+    assert _table_row(result.stdout, "billing", "2", "100.00%", "0.00%", "-100.00 pts")
+    assert _table_row(result.stdout, "general", "2", "100.00%", "100.00%", "+0.00 pts")
 
 
 def test_thresholds_come_from_suite_yaml(email_triage, ollama, gate):
@@ -155,7 +157,7 @@ def test_without_a_baseline_promotion_is_required_and_the_run_is_reported(email_
 
     assert result.exit_code == 3
     assert "Promotion required: Suite email-triage has no Baseline yet (suites/email-triage/baseline.json)." in result.stdout
-    assert _category_row(result.stdout, "billing", "2", "100.00%")
+    assert _table_row(result.stdout, "billing", "2", "100.00%")
     report = json.loads((email_triage.directory.parents[1] / "reports" / "email-triage.json").read_text())
     assert report["promotion_required"] == "no_baseline"
     assert len(report["candidate"]["cases"]) == 8
@@ -354,3 +356,92 @@ def test_without_a_baseline_the_json_has_no_status_and_names_the_promotion(email
     assert (document["status"], document["signals"], document["comparison"]) == (None, [], None)
     assert document["promotion_required"] == "no_baseline"
     assert document["reports"]["html"] is None
+
+
+# --- the Footprint -----------------------------------------------------------
+
+# USD per million input and output tokens. Each fake Ollama call takes 250 ms,
+# 120 input and 30 output tokens, so it costs $0.027 and the 8 cases $0.216.
+PRICE = (100, 500)
+# Each Baseline call: 200 ms, and 100 input and 20 output tokens for $0.02, so $0.16 the 8 cases
+BASELINE_CALL = CallStats(latency_ms=200, input_tokens=100, output_tokens=20)
+
+
+def test_the_footprint_is_reported_against_the_baselines(email_triage, ollama, gate):
+    email_triage.priced(PRICE)
+    email_triage.baseline(call=BASELINE_CALL)
+    classify(email_triage, ollama)
+
+    result = gate()
+
+    assert result.exit_code == 0
+    assert _table_row(result.stdout, "Footprint", "Baseline", "Candidate", "Delta")
+    assert _table_row(result.stdout, "Latency p50", "200 ms", "250 ms", "+50 ms")
+    assert _table_row(result.stdout, "Latency p95", "200 ms", "250 ms", "+50 ms")
+    assert _table_row(result.stdout, "Tokens", "960", "1,200", "+240")
+    assert _table_row(result.stdout, "Estimated cost", "$0.1600", "$0.2160", "+$0.0560")
+
+
+def test_a_baseline_without_a_footprint_shows_its_figures_as_unavailable_and_still_gates(email_triage, ollama, gate, tmp_path):
+    email_triage.baseline_from_before_footprints()
+    email_triage.priced(PRICE)
+    classify(email_triage, ollama)
+
+    result = gate()
+
+    report = json.loads((tmp_path / "reports" / "email-triage.json").read_text())
+    assert result.exit_code == 0
+    assert "Gate status: OK" in result.stdout
+    assert _table_row(result.stdout, "Latency p50", "unavailable", "250 ms", "unavailable")
+    assert _table_row(result.stdout, "Estimated cost", "unavailable", "$0.2160", "unavailable")
+    assert report["comparison"]["footprint"]["total_tokens"] == {"baseline": None, "candidate": 1200, "delta": None}
+
+
+def test_the_json_reports_both_footprints_and_their_deltas(email_triage, ollama, gate):
+    email_triage.priced(PRICE)
+    email_triage.baseline(call=BASELINE_CALL)
+    classify(email_triage, ollama)
+
+    document = json.loads(gate("--format", "json").stdout)
+
+    assert document["candidate"]["footprint"] == {
+        "latency_p50_ms": 250.0,
+        "latency_p95_ms": 250.0,
+        "total_tokens": 1200,
+        "estimated_cost_usd": pytest.approx(0.216),
+    }
+    assert document["baseline"]["footprint"]["estimated_cost_usd"] == pytest.approx(0.16)
+    assert document["comparison"]["footprint"]["latency_p50_ms"] == {"baseline": 200.0, "candidate": 250.0, "delta": 50.0}
+    assert document["comparison"]["footprint"]["total_tokens"] == {"baseline": 960, "candidate": 1200, "delta": 240}
+
+
+def test_the_html_report_shows_the_footprint_against_the_baselines(email_triage, ollama, gate, tmp_path):
+    email_triage.priced(PRICE)
+    email_triage.baseline(call=BASELINE_CALL)
+    classify(email_triage, ollama)
+
+    gate()
+
+    html = (tmp_path / "reports" / "email-triage.html").read_text()
+    assert "never change the Gate status" in html
+    assert (
+        "<tr><td>Latency p95</td><td>200 ms</td><td>250 ms</td><td style='color:#cf222e;font-weight:600'>+50 ms</td></tr>" in html
+    )
+    assert "<tr><td>Tokens</td><td>960</td><td>1,200</td><td style='color:#cf222e;font-weight:600'>+240</td></tr>" in html
+    assert (
+        "<tr><td>Estimated cost</td><td>$0.1600</td><td>$0.2160</td>"
+        "<td style='color:#cf222e;font-weight:600'>+$0.0560</td></tr>" in html
+    )
+
+
+def test_without_a_baseline_the_candidate_runs_footprint_is_reported(email_triage, ollama, gate):
+    email_triage.priced(PRICE)
+    classify(email_triage, ollama)
+
+    result = gate()
+
+    assert result.exit_code == 3
+    assert _table_row(result.stdout, "Footprint", "Candidate")
+    assert _table_row(result.stdout, "Latency p95", "250 ms")
+    assert _table_row(result.stdout, "Tokens", "1,200")
+    assert _table_row(result.stdout, "Estimated cost", "$0.2160")

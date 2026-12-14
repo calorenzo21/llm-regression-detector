@@ -17,11 +17,24 @@ from ..exceptions import BaselineWriteError, SuiteFileError
 from .validation import describe
 
 BASELINE_FILE = "baseline.json"
-# Bump it when the file's fields change, so an older Baseline asks for Promotion instead of failing to parse
+# Bump it when the file's fields change, so an older Baseline asks for Promotion instead of failing to parse.
+# Fields added as optional keep it: a Baseline without them still reads, as one without a Footprint does.
 SCHEMA_VERSION = 1
 
-# The file's keys in the order a reader wants them: what was measured and evaluated, the scores, then every case
-_KEY_ORDER = ("schema_version", "suite", "variant", "run_id", "created_at", "source_commit", "accuracy", "categories", "cases")
+# The file's keys in the order a reader wants them: what was measured and evaluated, the scores, the Footprint,
+# then every case
+_KEY_ORDER = (
+    "schema_version",
+    "suite",
+    "variant",
+    "run_id",
+    "created_at",
+    "source_commit",
+    "accuracy",
+    "categories",
+    "footprint",
+    "cases",
+)
 
 
 def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:

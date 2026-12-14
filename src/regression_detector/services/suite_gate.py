@@ -79,7 +79,7 @@ class SuiteGate:
         )
 
     async def _evaluate(self, suite: Suite, variant: Variant, directory: Path, observer: SuiteGateObserver) -> Run:
-        """The Candidate run, with what it measured and evaluated, and the commit it ran on."""
+        """The Candidate run, with what it measured and evaluated, the Price it was estimated at, and the commit it ran on."""
         observer.evaluation_started(
             SuiteEvaluationStart(SuiteRecord.of(suite), VariantRecord.of(variant), case_count=len(suite.golden_dataset.cases))
         )
@@ -91,6 +91,7 @@ class SuiteGate:
                 "suite_version": suite.version,
                 "variant_fingerprint": variant.fingerprint,
                 "provider": variant.provider,
+                "price": variant.price,
                 "source_commit": source_commit(directory),
             }
         )

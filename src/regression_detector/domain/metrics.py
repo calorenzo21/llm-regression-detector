@@ -1,4 +1,4 @@
-"""Measures over a Run's case results: accuracy per category or difficulty, and drift across Runs.
+"""Measures over a Run's case results: accuracy per category or difficulty, the Footprint, and drift across Runs.
 
 Pure calculation, with no I/O and no LLM.
 
@@ -6,10 +6,11 @@ The project's only definition of accuracy: evaluation, the diff and the
 reports all import it from here, so there is one formula to maintain.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import CaseOutcome, Category, CategoryScore, Difficulty
+from .models import CaseOutcome, Category, CategoryScore, Difficulty, Footprint, Price
 
 
 def accuracy(
@@ -36,6 +37,39 @@ def category_scores(cases: Sequence[CaseOutcome], categories: Sequence[Category]
         )
         for category in categories
     }
+
+
+def footprint(cases: Sequence[CaseOutcome], price: Price | None) -> Footprint:
+    """The Footprint of `cases`' calls, at the Variant's `price`.
+
+    A figure is unavailable unless every call measured what it needs: a total
+    of only some calls would understate it. The Estimated cost is also
+    unavailable without a Price.
+    """
+    latencies = [case.latency_ms for case in cases if case.latency_ms is not None]
+    measured_latency = bool(cases) and len(latencies) == len(cases)
+    input_tokens = [case.input_tokens for case in cases if case.input_tokens is not None]
+    output_tokens = [case.output_tokens for case in cases if case.output_tokens is not None]
+    measured_tokens = bool(cases) and len(input_tokens) == len(output_tokens) == len(cases)
+
+    cost = None
+    if measured_tokens and price is not None:
+        cost = (sum(input_tokens) * price.input_usd_per_mtok + sum(output_tokens) * price.output_usd_per_mtok) / 1_000_000
+    return Footprint(
+        latency_p50_ms=_percentile(latencies, 50) if measured_latency else None,
+        latency_p95_ms=_percentile(latencies, 95) if measured_latency else None,
+        total_tokens=sum(input_tokens) + sum(output_tokens) if measured_tokens else None,
+        estimated_cost_usd=cost,
+    )
+
+
+def _percentile(values: Sequence[float], percent: float) -> float:
+    """The `percent`-th percentile of `values`, interpolated linearly between the two closest ranks, as numpy does."""
+    ordered = sorted(values)
+    rank = (len(ordered) - 1) * percent / 100
+    below = math.floor(rank)
+    above = min(below + 1, len(ordered) - 1)
+    return ordered[below] + (ordered[above] - ordered[below]) * (rank - below)
 
 
 @dataclass(frozen=True)
