@@ -1,12 +1,9 @@
-"""Use cases over Run history: migrate it, list it, write its latest Run as a Baseline file, and check it for drift."""
+"""Use cases over Run history: migrate it, list it, and check it for drift."""
 
-from pathlib import Path
-
-from ..domain.metrics import DriftConfig, accuracy
+from ..domain.metrics import DriftConfig
 from ..domain.models import RunSummary
-from ..repositories.baseline_file import write_legacy_baseline
 from ..repositories.run_history import RunHistory
-from .summaries import DriftCheck, WrittenBaseline
+from .summaries import DriftCheck
 
 
 def upgrade_run_history(history: RunHistory) -> str:
@@ -17,15 +14,6 @@ def upgrade_run_history(history: RunHistory) -> str:
 def list_runs(history: RunHistory, limit: int) -> list[RunSummary]:
     """The latest `limit` stored Runs, the oldest first."""
     return history.summaries(limit=limit)
-
-
-def write_last_run_as_baseline(history: RunHistory, out: Path) -> WrittenBaseline | None:
-    """Write the latest stored Run to `out` as a Baseline file, or None when no Run is stored."""
-    run = history.latest_run()
-    if run is None:
-        return None
-    write_legacy_baseline(run, out)
-    return WrittenBaseline(path=out, run_id=run.id, accuracy=accuracy(run.result_cases))
 
 
 def check_drift(history: RunHistory, config: DriftConfig) -> DriftCheck:

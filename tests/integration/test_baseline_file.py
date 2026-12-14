@@ -1,19 +1,15 @@
-"""The Baseline file: a Suite's schema-versioned baseline.json, and the pre-Suite file compare-baseline reads."""
+"""The Baseline file: a Suite's schema-versioned baseline.json."""
 
 import json
 import re
-import uuid
-from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
 from regression_detector.domain.baseline_gate import OutdatedBaseline
-from regression_detector.domain.models import Category, Run
+from regression_detector.domain.models import Category
 from regression_detector.exceptions import SuiteFileError
-from regression_detector.repositories.baseline_file import read_baseline, read_legacy_baseline, write_baseline
+from regression_detector.repositories.baseline_file import read_baseline, write_baseline
 
-COMMITTED_LEGACY_BASELINE = Path(__file__).parents[2] / "baselines" / "baseline.json"
 B, G = Category.BILLING, Category.GENERAL
 
 
@@ -84,29 +80,3 @@ def test_a_malformed_baseline_is_a_usage_error_naming_the_file(tmp_path, content
 
     with pytest.raises(SuiteFileError, match=re.escape(str(path))):
         read_baseline(path)
-
-
-def test_the_committed_legacy_baseline_loads():
-    baseline = read_legacy_baseline(str(COMMITTED_LEGACY_BASELINE))
-
-    assert baseline.dataset_hash
-    assert baseline.result_cases
-
-
-def test_a_legacy_baseline_written_before_the_rename_loads_its_dataset_hash_from_dataset_version(tmp_path):
-    run = Run(
-        id=uuid.uuid4(),
-        timestamp=datetime(2026, 7, 28, tzinfo=UTC),
-        model="qwen2.5:7b",
-        prompt_version=2,
-        prompt_hash="prompt-hash",
-        dataset_hash="unused",
-        result_cases=[],
-    )
-    document = run.model_dump(mode="json")
-    del document["dataset_hash"]
-    document["dataset_version"] = "dataset-hash"
-    path = tmp_path / "baseline.json"
-    path.write_text(json.dumps(document))
-
-    assert read_legacy_baseline(str(path)).dataset_hash == "dataset-hash"

@@ -1,5 +1,5 @@
-# Packages the detector with the Suites (each with its Golden dataset and
-# prompts) and the Baseline.
+# Packages the detector with the Suites, each with its Golden dataset, prompts,
+# Variant and Baseline.
 # The LLM stays outside: the container talks to an external Ollama through
 # LLM__OLLAMA_HOST (12-factor).
 #
@@ -7,9 +7,8 @@
 #   docker run --rm -v "$PWD/results:/app/results" regression-detector db upgrade
 #   docker run --rm \
 #     -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
-#     -e LLM__MODEL=qwen2.5:7b \
 #     -v "$PWD/results:/app/results" -v "$PWD/reports:/app/reports" \
-#     regression-detector run --prompt suites/email-triage/prompts/classifier_v1.yaml
+#     regression-detector gate email-triage
 
 FROM python:3.12-slim
 
@@ -27,7 +26,6 @@ RUN uv sync --frozen --no-install-project --no-dev
 COPY src/ src/
 COPY migrations/ migrations/
 COPY suites/ suites/
-COPY baselines/ baselines/
 RUN uv sync --frozen --no-dev
 
 ENTRYPOINT ["uv", "run", "regression-detector"]

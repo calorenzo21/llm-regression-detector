@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from .metrics import accuracy, category_scores
-from .models import CaseOutcome, Category, CategoryScore, Run
+from .models import CaseOutcome, Category, CategoryScore, GateStatus, Run
 from .suite import Parameters, Provider, Suite, Variant
 
 
@@ -86,3 +86,13 @@ class RunRecord(BaseModel):
         """Each category the cases expect, in the order Category declares them."""
         present = {case.expected_category for case in self.cases}
         return category_scores(self.cases, [category for category in Category if category in present])
+
+
+class GatedRun(BaseModel):
+    """A Candidate run and the Gate status it got, as the gate's JSON report, the Run file Promotion reads, records them."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # None when the gate had no comparable Baseline to compare it with
+    status: GateStatus | None
+    candidate: RunRecord

@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "suite": {
+    "name": "email-triage",
+    "version": "3193b88d5820152f257773e35af0ce985b3332525cc02adc4e67be8b0f8cf403"
+  },
+  "variant": {
+    "prompt_file": "prompts/classifier_v1.yaml",
+    "provider": "ollama",
+    "model": "qwen2.5:7b",
+    "parameters": {
+      "temperature": 0.0
+    },
+    "fingerprint": "ff4061636296c36b68b3c12f18b101aa1aa4b21a2c863794554dd06759aeebdf"
+  },
+  "run_id": "7811ed14-56e5-49f5-a2fb-51cd834e340b",
+  "created_at": "2026-12-14T19:44:57.588813Z",
+  "source_commit": "9b3fb150fa350d708c4e7e5359d62f58b31e492c",
+  "accuracy": 0.875,
+  "categories": {
+    "billing": {
+      "cases": 11,
+      "accuracy": 1.0
+    },
+    "technical": {
+      "cases": 12,
+      "accuracy": 0.8333333333333334
+    },
+    "account": {
+      "cases": 12,
+      "accuracy": 0.75
+    },
+    "general": {
+      "cases": 5,
+      "accuracy": 1.0
+    }
+  },
+  "cases": [
+    {
+      "case_id": "billing-001",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "billing-002",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "billing-003",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "billing-004",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "billing-005",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "billing-006",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "technical-001",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "technical-002",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "technical-003",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "technical-004",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "technical-005",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "technical-006",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "account-001",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "account-002",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "account-003",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "account-004",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "account-005",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "account-006",
+      "expected_category": "account",
+      "predicted_category": "billing",
+      "success": false,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "general-001",
+      "expected_category": "general",
+      "predicted_category": "general",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "general-002",
+      "expected_category": "general",
+      "predicted_category": "general",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "general-003",
+      "expected_category": "general",
+      "predicted_category": "general",
+      "success": true,
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "general-004",
+      "expected_category": "general",
+      "predicted_category": "general",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "general-005",
+      "expected_category": "general",
+      "predicted_category": "general",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "billing-007",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "account-007",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "account-013",
+      "expected_category": "account",
+      "predicted_category": "billing",
+      "success": false,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "technical-012",
+      "expected_category": "technical",
+      "predicted_category": "account",
+      "success": false,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "technical-007",
+      "expected_category": "technical",
+      "predicted_category": "account",
+      "success": false,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "billing-009",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "technical-008",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "account-009",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "billing-010",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "technical-009",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "account-010",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "billing-011",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "technical-010",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "account-011",
+      "expected_category": "account",
+      "predicted_category": "account",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "billing-012",
+      "expected_category": "billing",
+      "predicted_category": "billing",
+      "success": true,
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "technical-011",
+      "expected_category": "technical",
+      "predicted_category": "technical",
+      "success": true,
+      "difficulty": "hard"
+    },
+    {
+      "case_id": "account-012",
+      "expected_category": "account",
+      "predicted_category": "billing",
+      "success": false,
+      "difficulty": "hard"
+    }
+  ]
+}

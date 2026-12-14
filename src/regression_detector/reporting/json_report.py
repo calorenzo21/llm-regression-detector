@@ -4,21 +4,22 @@ from typing import Any
 
 from ..domain.baseline_gate import BaselineComparison, GateResult
 from ..domain.models import CaseDiff
-from ..domain.records import RunRecord
+from ..domain.records import GatedRun, RunRecord
 
 
 def gate_document(candidate: RunRecord, baseline: RunRecord | None, result: GateResult) -> dict[str, Any]:
     """The Gate status and its signals, what Promotion requires, both Runs and their comparison.
 
-    The Candidate run is recorded whole, as a Baseline file would hold it; the
-    Baseline without its cases, which its own file holds.
+    The Gate status and the Candidate run are a GatedRun, the Run file promote
+    reads back: the Candidate run is recorded whole, as a Baseline file would
+    hold it. The Baseline is recorded without its cases, which its own file holds.
     """
     comparison = result.comparison
+    gated = GatedRun(status=comparison.decision.status if comparison is not None else None, candidate=candidate)
     return {
-        "status": comparison.decision.status if comparison is not None else None,
+        **gated.model_dump(mode="json"),
         "signals": [signal.model_dump(mode="json") for signal in comparison.decision.signals] if comparison is not None else [],
         "promotion_required": result.promotion_required,
-        "candidate": candidate.model_dump(mode="json"),
         "baseline": baseline.model_dump(mode="json", exclude={"cases"}) if baseline is not None else None,
         "comparison": _comparison(comparison) if comparison is not None else None,
     }

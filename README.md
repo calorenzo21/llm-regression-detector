@@ -2,7 +2,7 @@
 
 Pipeline estilo CI/CD que evalúa un feature LLM (clasificador de emails de soporte)
 contra un golden dataset verificado a mano en cada cambio de prompt o modelo,
-compara caso a caso contra el run anterior, y bloquea el merge cuando detecta una
+compara caso a caso contra su Baseline commiteado, y bloquea el merge cuando detecta una
 regresión crítica — incluso cuando el accuracy global *mejora*.
 
 **El hallazgo que define el diseño:** en nuestro demo, una "optimización" del prompt
@@ -11,11 +11,13 @@ y rompía 2 casos que funcionaban. Un gate que solo mira el número global habr�
 aprobado ese deploy. Este no.
 
 ```
-suites/*/prompts ┐
-                 ├─> runner ──>   Run   ──> SQLite ──┐
-suites/*/*.jsonl ┘   (40 casos, temp=0)              ├─> diff ──> status ──> reporte HTML
-                                                     │            (ok/warn/critical)  + Slack
-                                    run anterior ────┘            + exit code (gate de CI)
+suites/<suite>/variant.yaml ┐
+suites/<suite>/prompts      ├─> gate ──> Candidate run ──┐
+suites/<suite>/*.jsonl      ┘   (40 casos, temp=0)       ├─> diff ──> Gate status ──> reportes HTML + JSON
+                                                         │            (ok/warn/critical) + exit code (gate de CI)
+                       suites/<suite>/baseline.json ─────┘
+                                     ▲
+                                     └── promote --run reports/<suite>.json (lo único que lo escribe)
 ```
 
 ## Quickstart
@@ -27,23 +29,37 @@ make setup                                                     # dependencias en
 make help                                                      # lint, format, typecheck, test
 make test                                                      # unit, integración y CLI end-to-end, con cobertura (falla bajo 85%)
 uv run regression-detector db upgrade                          # crea o migra el historial de runs
-uv run regression-detector run --prompt suites/email-triage/prompts/classifier_v1.yaml --judge
-uv run regression-detector gate email-triage                  # gate de la Suite contra su Baseline
+uv run regression-detector gate email-triage                   # gate de la Suite contra su Baseline
+uv run regression-detector promote email-triage --run reports/email-triage.json   # ese Run pasa a ser el Baseline
 uv run regression-detector history                             # runs guardados
 ```
 
-Comandos: `gate` · `run` · `history` · `drift` · `export-baseline` · `compare-baseline` (gate de CI) · `db upgrade`.
+Comandos: `gate` (gate de CI) · `promote` · `history` · `drift` · `db upgrade`.
 Todos aceptan `--format json`, que deja en stdout solo el JSON del resultado, y `--verbose`,
 que sube el nivel del log de diagnóstico, siempre en stderr.
 
 El historial de runs vive en SQLite por defecto (`results/eval.db`); con
 `DB__URL=postgresql+psycopg://usuario:clave@host:5432/base` pasa a Postgres sin tocar
-código. `run`, `history`, `drift` y `export-baseline` se niegan a usar una base sin
-migrar y nombran `db upgrade`. Los tests de Postgres levantan un contenedor con
+código. `gate`, `history` y `drift` se niegan a usar una base sin
+migrar y nombran `db upgrade` (`gate --no-history` no la toca). Los tests de Postgres levantan un contenedor con
 testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
 exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
 Códigos de salida de `gate`: `0` ok/warning · `1` crítico (bloquea merge) · `2` error de uso · `3` Promotion
-requerida · `4` error de infraestructura. `run` y `compare-baseline`: `0` ok/warning · `2` crítico.
+requerida · `4` error de infraestructura. `promote`: `0` promovido · `1` rechazado (Run crítico, de otra
+versión de la Suite o de otra Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado.
+
+## Cómo cambiar el Baseline (Promotion)
+
+El Baseline de cada Suite es `suites/<suite>/baseline.json`, commiteado (ADR-0002), y solo lo
+escribe `promote`:
+
+1. `gate email-triage` evalúa la Variant de `variant.yaml` y escribe su JSON en `reports/email-triage.json`.
+2. `promote email-triage --run reports/email-triage.json` convierte ese Candidate run en el Baseline.
+   Rechaza un Run crítico (la Promotion no se salta el gate); uno stale, cuya Suite version
+   ya no es la actual (cambió el Golden dataset o los Scorers desde que corrió): hay que volver a gatear;
+   y uno de otra Variant que la declarada en `variant.yaml` (por ejemplo, de `gate --variant`), para que
+   el Baseline describa siempre la Variant que shipea main.
+3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
 
 ## Cómo añadir casos al golden dataset
 
@@ -52,20 +68,23 @@ requerida · `4` error de infraestructura. `run` y `compare-baseline`: `0` ok/wa
    la categoría esperada es una decisión de política del producto (los casos límite
    no tienen respuesta "objetiva": tienen la respuesta que TU routing necesita).
 3. El `expected_difficulty` estratifica el reporte; `notes` documenta por qué el caso existe.
-4. El dataset se versiona por **hash de contenido** automáticamente. Tras cambiarlo, el
-   primer run se convierte en el nuevo baseline (no se puede diffear contra otro examen)
-   y hay que re-exportar `baselines/baseline.json` para CI.
+4. El dataset forma parte de la **Suite version** (hash de contenido). Tras cambiarlo, el
+   Baseline deja de ser comparable (no se puede diffear contra otro examen): `gate` sale con
+   `3` hasta que se promueve un Run nuevo (ver Promotion arriba).
 
 ## Cómo ajustar los umbrales
 
-Variables de entorno (ver `.env.example`):
+En `thresholds` del `suite.yaml` de cada Suite, en puntos porcentuales. Cambiarlos no cambia la
+Suite version, así que el Baseline sigue siendo comparable:
 
-| Variable | Default | Significado |
+| Umbral | Default | Significado |
 |---|---|---|
-| `WARNING_THRESHOLD` | 0.03 | caída global que marca WARNING |
-| `CRITICAL_THRESHOLD` | 0.08 | caída global que marca CRITICAL |
-| `CATEGORY_CRITICAL_THRESHOLD` | 0.25 | caída de UNA categoría que es CRITICAL aunque el global suba |
-| `DRIFT_WINDOW` / `DRIFT_THRESHOLD` | 7 / 0.85 | media móvil para deriva lenta |
+| `warning` | 3 | caída global que marca WARNING |
+| `critical` | 8 | caída global que marca CRITICAL |
+| `category_collapse` | 25 | caída de UNA categoría que es CRITICAL aunque el global suba |
+
+La deriva lenta se configura por entorno (ver `.env.example`): `DRIFT_WINDOW` / `DRIFT_THRESHOLD`
+(7 / 0.85), media móvil sobre el historial de runs.
 
 Además: **cualquier** regresión individual marca al menos WARNING (churn), aunque el
 neto sea positivo. Con 40 casos, 1 caso = 2.5 pts — el tamaño del dataset define la
@@ -75,7 +94,8 @@ resolución de la métrica.
 
 - **Prompts en YAML versionados por hash + versión declarada.** El campo `version` es
   legible pero se puede olvidar (nos pasó: cambiamos el prompt y el sistema reportó
-  "v1 → v1"). El hash no puede mentir; la CLI avisa si detecta la inconsistencia.
+  "v1 → v1"). El hash no puede mentir: el Variant fingerprint hashea el contenido del
+  prompt, no su nombre de archivo ni su `version`.
 - **Golden dataset en JSONL (git) / resultados en una base SQL (SQLite gitignored o
   Postgres).** Lo escrito a mano se revisa en PRs y quiere diffs limpios; lo generado
   se consulta y compara. El esquema evoluciona con migraciones de Alembic.
@@ -91,7 +111,8 @@ resolución de la métrica.
   configuración tipada de `config.py`, con un transporte HTTP que los tests sustituyen.
 - **LLM-as-judge solo para lo difuso.** La categoría se puntúa con match exacto; el
   resumen (donde no existe igualdad exacta) con rúbrica 1-5. `JUDGE__MODEL` permite
-  separar el judge del modelo evaluado (self-preference bias).
+  separar el judge del modelo evaluado (self-preference bias). Hoy ningún comando lo
+  ejecuta: vuelve al gate como Scorer de la Suite.
 - **Slow drift aparte de las regresiones por run.** La media móvil de 7 runs caza la
   degradación gradual que ningún diff individual dispara.
 
@@ -100,11 +121,11 @@ resolución de la métrica.
 ```
 src/regression_detector/
 ├── domain/          reglas del gate, sin I/O: modelos, métricas, diff, política de Gate status
-├── services/        casos de uso: evaluar una Variant, gatear un Candidate run, historial y drift
+├── services/        casos de uso: evaluar una Variant, gatear un Candidate run, promoverlo, historial y drift
 ├── clients/         llm/ (LLMClient + adaptador Ollama) y notifiers/ (Slack, consola)
 ├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLAlchemy)
 ├── db/              engine, tablas ORM y aplicación de las migraciones (en migrations/, fuera del paquete)
-├── reporting/       reporte HTML y texto de la alerta
+├── reporting/       reportes HTML y JSON del gate
 ├── cli/             comandos: parsean, llaman a un caso de uso y eligen el código de salida
 ├── composition.py   composition root: settings -> clientes y casos de uso (make_*)
 ├── config.py        settings tipados (entorno + .env)
@@ -116,10 +137,11 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: en PRs que tocan `suites/` o `src/` corre los
-tests y después `compare-baseline` contra `baselines/baseline.json` (commiteado, porque
-`results/` no viaja a CI). Sube el reporte como artifact, comenta el PR y **falla el
-job si el estado es CRITICAL**. El prompt evaluado es el de versión más alta del repo.
+`.github/workflows/eval.yml`: en PRs que tocan `suites/` o `src/` corre
+`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, contra
+`suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
+reportes como artifact, comenta el PR y **falla el job con cualquier salida distinta de 0**:
+crítico, Promotion requerida o error de infraestructura. Lint y tests corren aparte, en `ci.yml`.
 
 Docker: `docker build -t regression-detector .` — el modelo NO va dentro de la imagen;
 se conecta a un Ollama externo vía `LLM__OLLAMA_HOST`.

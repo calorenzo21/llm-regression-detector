@@ -23,4 +23,4 @@ def test_each_entry_point_starts_the_cli(command):
     result = subprocess.run([*command, "--help"], capture_output=True, text=True, check=False, timeout=60)
 
     assert result.returncode == 0, result.stderr
-    assert "compare-baseline" in result.stdout
+    assert "promote" in result.stdout

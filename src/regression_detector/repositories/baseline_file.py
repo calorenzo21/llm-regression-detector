@@ -12,9 +12,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..domain.baseline_gate import OutdatedBaseline
-from ..domain.models import Run
 from ..domain.records import RunRecord
-from ..exceptions import SuiteFileError
+from ..exceptions import BaselineWriteError, SuiteFileError
 from .validation import describe
 
 BASELINE_FILE = "baseline.json"
@@ -49,18 +48,11 @@ def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:
 
 
 def write_baseline(record: RunRecord, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Write `record` to `path` as a Baseline file. Raises BaselineWriteError when the file can't be written."""
     document = {"schema_version": SCHEMA_VERSION, **record.model_dump(mode="json")}
     ordered = {key: document[key] for key in _KEY_ORDER}
-    path.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def read_legacy_baseline(path: str) -> Run:
-    """The pre-Suite Baseline file that compare-baseline reads, until the gate replaces it."""
-    return Run.model_validate_json(Path(path).read_text())
-
-
-def write_legacy_baseline(run: Run, path: Path) -> None:
-    """Write `run` as the pre-Suite Baseline file, as export-baseline does until Promotion replaces it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(run.model_dump_json(indent=2))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise BaselineWriteError(f"Could not write the Baseline to {path}: {error.strerror or error}.") from error

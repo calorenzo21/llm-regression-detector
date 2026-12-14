@@ -1,7 +1,8 @@
-# Regression gate: when a PR touches the Suites (prompts, Golden dataset) or the
-# code, it makes a Run of the latest prompt, compares it with the committed Baseline,
-# and fails when the Gate status is critical (exit code 2 from
-# compare-baseline). Lint and tests run separately in ci.yml, on every PR.
+# Regression gate: when a PR touches the Suites (Variant, prompts, Golden
+# dataset, Baseline) or the code, it gates the Variant email-triage declares in
+# variant.yaml against the Suite's committed Baseline. Any exit code but 0 fails
+# the job: 1 critical, 2 usage error, 3 Promotion required, 4 infrastructure
+# error. Lint and tests run separately in ci.yml, on every PR.
 #
 # Runtime note: the model runs on the runner's CPU (no GPU). With qwen2.5:7b
 # a Run takes ~10-30 min. For real teams: a self-hosted runner with a GPU, or
@@ -13,7 +14,6 @@ on:
     paths:
       - 'suites/**'
       - 'src/**'
-      - 'baselines/**'
 
 permissions:
   contents: read
@@ -25,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      LLM__MODEL: qwen2.5:7b
       # One classification takes ~15 s on the runner's CPU; the default 120 s
       # deadline per call leaves too little room for a slow runner.
       LLM__TIMEOUT_SECONDS: "300"
@@ -37,36 +36,38 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
 
+      - name: Read the model the Variant declares
+        run: |
+          # The model to pull is the one variant.yaml names, so CI evaluates the declared Variant
+          VARIANT_MODEL=$(uv run python -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["model"])' suites/email-triage/variant.yaml)
+          echo "VARIANT_MODEL=$VARIANT_MODEL" >> "$GITHUB_ENV"
+
       - name: Cache the Ollama model
         uses: actions/cache@v4
         with:
           path: ~/.ollama/models
-          key: ollama-${{ env.LLM__MODEL }}
+          key: ollama-${{ env.VARIANT_MODEL }}
 
       - name: Install Ollama and load the model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           ollama serve &
           sleep 5
-          ollama pull "$LLM__MODEL"
+          ollama pull "$VARIANT_MODEL"
           # A request without a prompt loads the model into memory, so the
           # first case's call doesn't also pay for loading 4.7 GB from disk
-          curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$LLM__MODEL\"}"
+          curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$VARIANT_MODEL\"}"
 
-      - name: Compare a Run with the Baseline
+      - name: Gate the Suite against its Baseline
         id: eval
         run: |
-          # Convention: evaluate the highest prompt version in the repo
-          PROMPT=$(ls suites/email-triage/prompts/classifier_v*.yaml | sort -V | tail -1)
-          echo "Evaluating $PROMPT"
           # Without pipefail the step takes tee's exit code and a CRITICAL
           # Gate status passes. tee still writes the output for the PR comment.
+          # The runner keeps no state, so the Run goes to no Run history.
           set -o pipefail
-          uv run regression-detector compare-baseline \
-            --baseline baselines/baseline.json \
-            --prompt "$PROMPT" | tee eval-output.txt
+          uv run regression-detector gate email-triage --no-history | tee eval-output.txt
 
-      - name: Upload the HTML report
+      - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -82,7 +83,7 @@ jobs:
             let body = '## 🧪 Regression gate\n\n```\n';
             try { body += fs.readFileSync('eval-output.txt', 'utf8').slice(-2500); }
             catch { body += '(no output: the Run failed before producing results)'; }
-            body += '\n```\n_Full HTML report in the workflow artifacts._';
+            body += '\n```\n_HTML and JSON reports in the workflow artifacts._';
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,

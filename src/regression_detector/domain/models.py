@@ -124,12 +124,11 @@ class Run(BaseModel):
     model: str
     prompt_version: int
     prompt_hash: str
-    # The Golden dataset's Dataset.hash. Baselines written before the rename call it
-    # dataset_version, as the committed one does until its next Promotion
-    dataset_hash: str = Field(validation_alias=AliasChoices("dataset_hash", "dataset_version"))
+    # The Golden dataset's Dataset.hash
+    dataset_hash: str
     judge_model: str | None = None
     # What a Run of a Suite measured and evaluated, and the commit it ran on.
-    # None for the Runs of run and compare-baseline, which predate Suites.
+    # None for the Runs stored before Suites existed.
     suite: str | None = None
     suite_version: str | None = None
     variant_fingerprint: str | None = None
@@ -174,7 +173,6 @@ class RunDiff(BaseModel):
     baseline_accuracy: float
     candidate_accuracy: float
     categories: dict[Category, CategoryDelta]
-    summary_score_delta: float | None = None
 
     @property
     def global_delta(self) -> float:

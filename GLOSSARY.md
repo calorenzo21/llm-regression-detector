@@ -49,6 +49,14 @@ _Avoid_: new run, current run
 The explicit act of making a **Candidate run** the new **Baseline**.
 _Avoid_: re-baseline, export
 
+**Run file**:
+The record a gate leaves of its **Candidate run**, with the **Gate status** it got. **Promotion** takes the new **Baseline** from it.
+_Avoid_: gate report, run report
+
+**Stale run**:
+A **Candidate run** of a **Suite version** that is no longer its **Suite**'s current one. **Promotion** refuses it: it measured something the Suite no longer measures.
+_Avoid_: outdated run, old run
+
 **Regression**:
 A case that passes in the **Baseline** and fails in the **Candidate run**.
 _Avoid_: breakage

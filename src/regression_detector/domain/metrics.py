@@ -1,4 +1,4 @@
-"""Measures over a Run's case results: accuracy, the Judge's mean score, latency and tokens.
+"""Measures over a Run's case results: accuracy per category or difficulty, and drift across Runs.
 
 Pure calculation, with no I/O and no LLM.
 
@@ -9,7 +9,7 @@ reports all import it from here, so there is one formula to maintain.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import CaseOutcome, CaseResult, Category, CategoryScore, Difficulty
+from .models import CaseOutcome, Category, CategoryScore, Difficulty
 
 
 def accuracy(
@@ -36,28 +36,6 @@ def category_scores(cases: Sequence[CaseOutcome], categories: Sequence[Category]
         )
         for category in categories
     }
-
-
-def avg_summary_score(cases: list[CaseResult]) -> float | None:
-    scores = [c.summary_score for c in cases if c.summary_score is not None]
-    if not scores:
-        return None
-    return sum(scores) / len(scores)
-
-
-def avg_latency_ms(cases: list[CaseResult]) -> float | None:
-    latencies = [c.latency_ms for c in cases if c.latency_ms is not None]
-    if not latencies:
-        return None
-    return sum(latencies) / len(latencies)
-
-
-def total_tokens(cases: list[CaseResult]) -> tuple[int, int]:
-    """The Run's total (input_tokens, output_tokens)."""
-    return (
-        sum(c.input_tokens or 0 for c in cases),
-        sum(c.output_tokens or 0 for c in cases),
-    )
 
 
 @dataclass(frozen=True)

@@ -20,21 +20,16 @@ from ..services import (
     BaselineComparison,
     CaseDiff,
     CaseProgress,
-    Comparison,
     DriftCheck,
-    EvaluationStart,
-    GateObserver,
-    GateOutcome,
     GateStatus,
-    GateSummary,
     PromotionReason,
-    RunMetrics,
+    PromotionRefusal,
+    PromotionSummary,
     RunRecord,
     RunSummary,
     SuiteEvaluationStart,
     SuiteGateObserver,
     SuiteGateSummary,
-    WrittenBaseline,
 )
 
 logger = logging.getLogger(__name__)
@@ -50,26 +45,18 @@ class OutputFormat(StrEnum):
 class Output(Protocol):
     """How a command shows its result, in one format."""
 
-    def gate_observer(self, model: str | None, judge: bool) -> GateObserver:
-        """What follows a gate while it runs. `model` and `judge` are what the command asked for."""
-
-    def alert(self, text: str) -> None:
-        """Show an alert that goes to the console, for want of a Slack webhook."""
-
-    def gate(self, summary: GateSummary, slack_configured: bool) -> None:
-        """Show what the gate did, once it is done."""
-
     def suite_gate_observer(self) -> SuiteGateObserver:
         """What follows a Suite's gate while it evaluates."""
 
     def suite_gate(self, summary: SuiteGateSummary) -> None:
         """Show what gating a Suite found, once it is done."""
 
+    def promotion(self, summary: PromotionSummary) -> None:
+        """Show what promote did with the Candidate run."""
+
     def history(self, runs: list[RunSummary]) -> None: ...
 
     def drift(self, check: DriftCheck) -> None: ...
-
-    def written_baseline(self, written: WrittenBaseline | None) -> None: ...
 
     def upgraded(self, revision: str) -> None: ...
 
@@ -85,30 +72,6 @@ class TextOutput:
         # Without markup or emoji codes, text such as a case id in brackets prints as it is.
         # Soft wrap keeps a long line whole where there is no terminal width, as in CI logs.
         self._console = Console(markup=False, emoji=False, highlight=False, soft_wrap=True)
-
-    def gate_observer(self, model: str | None, judge: bool) -> GateObserver:
-        return _TextGateObserver(self._console, model, judge)
-
-    def alert(self, text: str) -> None:
-        self._console.print(text)
-
-    def gate(self, summary: GateSummary, slack_configured: bool) -> None:
-        # The observer showed the outcome; what is left came after it: the alert, the prompt check and the save
-        if summary.alert is not None:
-            if summary.alert.error is not None:
-                self._console.print(f"Could not send the alert to Slack ({summary.alert.error})", style="yellow")
-            elif slack_configured:
-                self._console.print("Alert sent to Slack.")
-        if summary.prompt_hash_conflict is not None:
-            candidate = summary.outcome.candidate
-            self._console.print(
-                f"Prompt v{candidate.prompt_version} differs from the stored Runs of that version "
-                f"({summary.prompt_hash_conflict[:12]} stored, {candidate.prompt_hash[:12]} now). "
-                "Was it edited without a new version?",
-                style="yellow",
-            )
-        if summary.saved:
-            self._console.print("Run saved to Run history.")
 
     def suite_gate_observer(self) -> SuiteGateObserver:
         return _TextSuiteGateObserver(self._console)
@@ -131,6 +94,16 @@ class TextOutput:
         console.print(f"Reports: {', '.join(str(path) for path in (summary.reports.html, summary.reports.json) if path)}")
         if summary.saved:
             console.print("Run saved to Run history.")
+
+    def promotion(self, summary: PromotionSummary) -> None:
+        run = summary.candidate
+        if summary.refusal is not None:
+            self._console.print(_promotion_refused(summary, summary.refusal), style="bold red")
+            return
+        self._console.print(
+            f"Promoted Run {str(run.run_id)[:8]} (accuracy {run.accuracy:.2%}, Variant {run.variant.provider} "
+            f"{run.variant.model} {run.variant.fingerprint[:12]}) to {summary.baseline_file}."
+        )
 
     def history(self, runs: list[RunSummary]) -> None:
         if not runs:
@@ -159,15 +132,6 @@ class TextOutput:
                 f"at or above the {check.threshold:.0%} threshold."
             )
 
-    def written_baseline(self, written: WrittenBaseline | None) -> None:
-        if written is None:
-            self._console.print("No stored Runs to write as a Baseline.")
-            return
-        self._console.print(
-            f"Wrote the latest stored Run ({str(written.run_id)[:8]}, accuracy {written.accuracy:.2%}) "
-            f"to {written.path} as a Baseline."
-        )
-
     def upgraded(self, revision: str) -> None:
         self._console.print(f"Run history is at the latest migration, {revision}.")
 
@@ -175,33 +139,27 @@ class TextOutput:
 class JsonOutput:
     """For scripts: one JSON document on stdout, and nothing else there."""
 
-    def gate_observer(self, model: str | None, judge: bool) -> GateObserver:
-        return _LoggedGateObserver()
-
-    def alert(self, text: str) -> None:
-        # Still shown to whoever runs the command, but off stdout, which holds only the JSON
-        typer.echo(text, err=True)
-
-    def gate(self, summary: GateSummary, slack_configured: bool) -> None:
-        _emit(_gate_document(summary, slack_configured))
-
     def suite_gate_observer(self) -> SuiteGateObserver:
         return _LoggedSuiteGateObserver()
 
     def suite_gate(self, summary: SuiteGateSummary) -> None:
         _emit(summary.document())
 
+    def promotion(self, summary: PromotionSummary) -> None:
+        _emit(
+            {
+                "promoted": summary.promoted,
+                "refusal": summary.refusal,
+                "baseline_file": str(summary.baseline_file),
+                "run": summary.candidate.model_dump(mode="json", exclude={"cases"}),
+            }
+        )
+
     def history(self, runs: list[RunSummary]) -> None:
         _emit({"runs": [run.model_dump(mode="json") for run in runs]})
 
     def drift(self, check: DriftCheck) -> None:
         _emit(dataclasses.asdict(check))
-
-    def written_baseline(self, written: WrittenBaseline | None) -> None:
-        baseline = None
-        if written is not None:
-            baseline = {"path": str(written.path), "run_id": str(written.run_id), "accuracy": written.accuracy}
-        _emit({"baseline": baseline})
 
     def upgraded(self, revision: str) -> None:
         _emit({"revision": revision})
@@ -226,160 +184,8 @@ def _table(headers: Sequence[str], right_aligned: int = 0) -> Table:
     return table
 
 
-class _TextGateObserver:
-    """Shows a gate as it runs: what it evaluates, then the outcome. Each case goes to the log, for --verbose."""
-
-    def __init__(self, console: Console, model: str | None, judge: bool) -> None:
-        self._console = console
-        self._model = model
-        self._judge = judge
-
-    def evaluation_started(self, start: EvaluationStart) -> None:
-        self._console.print(
-            f"Evaluating {start.case_count} cases: prompt v{start.prompt_version} ({start.prompt_hash[:12]}), "
-            f"model {self._model or 'default'}, Judge {'on' if self._judge else 'off'}"
-        )
-        self._console.print()
-
-    def case_evaluated(self, progress: CaseProgress) -> None:
-        _log_case(progress)
-
-    def outcome_ready(self, outcome: GateOutcome) -> None:
-        self._metrics(outcome.metrics)
-        if outcome.baseline is None:
-            self._console.print("No stored Run to compare with yet.")
-            return
-        if outcome.comparison is None:
-            self._console.print(
-                f"The Golden dataset changed since the Baseline ({outcome.baseline.dataset_hash[:12]} → "
-                f"{outcome.candidate.dataset_hash[:12]}), so the Runs can't be compared.",
-                style="yellow",
-            )
-            return
-
-        self._comparison(outcome.comparison)
-        if outcome.drift is not None and outcome.drift.detected:
-            self._console.print(_drift_detected(outcome.drift), style="bold yellow")
-        if outcome.report_path is not None:
-            self._console.print(f"Report: {outcome.report_path}")
-
-    def _metrics(self, metrics: RunMetrics) -> None:
-        self._console.print(Text.assemble(("Accuracy: ", "bold"), f"{metrics.accuracy:.2%}"))
-        self._console.print()
-        by_difficulty = _table(["Difficulty", "Accuracy"], right_aligned=1)
-        for difficulty, difficulty_accuracy in metrics.accuracy_by_difficulty.items():
-            by_difficulty.add_row(difficulty, f"{difficulty_accuracy:.2%}")
-        by_category = _table(["Category", "Accuracy"], right_aligned=1)
-        for category, category_accuracy in metrics.accuracy_by_category.items():
-            by_category.add_row(category, f"{category_accuracy:.2%}")
-        self._console.print(by_difficulty)
-        self._console.print()
-        self._console.print(by_category)
-        self._console.print()
-
-        if metrics.avg_summary_score is not None:
-            self._console.print(f"Mean summary score (Judge, 1 to 5): {metrics.avg_summary_score:.2f}")
-        if metrics.avg_latency_ms is not None:
-            self._console.print(f"Mean latency per case: {metrics.avg_latency_ms:,.0f} ms")
-            self._console.print(f"Tokens: {metrics.input_tokens:,} input / {metrics.output_tokens:,} output")
-        self._console.print()
-
-    def _comparison(self, comparison: Comparison) -> None:
-        baseline, candidate, diff = comparison.baseline, comparison.candidate, comparison.diff
-
-        self._console.rule("Candidate run against its Baseline")
-        self._console.print(f"Model:          {baseline.model} → {candidate.model}")
-        self._console.print(
-            f"Prompt:         v{baseline.prompt_version} ({baseline.prompt_hash[:12]}) → "
-            f"v{candidate.prompt_version} ({candidate.prompt_hash[:12]})"
-        )
-        self._console.print(f"Golden dataset: {candidate.dataset_hash[:12]} (unchanged)")
-        self._console.print()
-
-        trend = "red" if diff.global_delta < 0 else "green" if diff.global_delta > 0 else ""
-        self._console.print(
-            f"Accuracy: {comparison.baseline_accuracy:.2%} → {comparison.candidate_accuracy:.2%} "
-            f"({diff.global_delta * 100:+.2f} pts)",
-            style=trend,
-        )
-        if diff.summary_score_delta is not None:
-            self._console.print(f"Mean summary score (Judge): {diff.summary_score_delta:+.2f} of 5")
-        self._console.print()
-
-        _flipped_cases(self._console, diff.regressions, diff.improvements)
-
-        by_category = _table(["Category", "Accuracy delta"], right_aligned=1)
-        for category, delta in diff.delta_per_category.items():
-            by_category.add_row(category, f"{delta * 100:+.2f} pts")
-        self._console.print(by_category)
-        self._console.print()
-        status = comparison.status
-        self._console.print(Text.assemble(("Gate status: ", "bold"), (status.upper(), _STATUS_STYLE[status])))
-        self._console.print()
-
-
-class _LoggedGateObserver:
-    """Follows a gate in the log alone, so stdout holds only the JSON that follows the gate."""
-
-    def evaluation_started(self, start: EvaluationStart) -> None:
-        logger.info("Evaluating %d cases: prompt v%d (%s)", start.case_count, start.prompt_version, start.prompt_hash[:12])
-
-    def case_evaluated(self, progress: CaseProgress) -> None:
-        _log_case(progress)
-
-    def outcome_ready(self, outcome: GateOutcome) -> None:
-        """The JSON shows the outcome once the gate is done."""
-
-
 def _log_case(progress: CaseProgress) -> None:
     logger.info("Case %d/%d %s: %s", progress.index, progress.total, progress.case_id, "pass" if progress.success else "fail")
-
-
-def _gate_document(summary: GateSummary, slack_configured: bool) -> dict[str, Any]:
-    outcome = summary.outcome
-    comparison = outcome.comparison
-    alert = None
-    if summary.alert is not None:
-        alert = {
-            "destination": "slack" if slack_configured else "console",
-            "delivered": summary.alert.error is None,
-            "error": summary.alert.error,
-        }
-    return {
-        "status": summary.status,
-        "candidate": outcome.candidate.model_dump(mode="json", exclude={"result_cases"}),
-        "baseline": outcome.baseline.model_dump(mode="json", exclude={"result_cases"}) if outcome.baseline is not None else None,
-        "metrics": dataclasses.asdict(outcome.metrics),
-        "comparison": _comparison_document(comparison) if comparison is not None else None,
-        "drift": dataclasses.asdict(outcome.drift) if outcome.drift is not None else None,
-        "report_path": str(outcome.report_path) if outcome.report_path is not None else None,
-        "alert": alert,
-        "prompt_hash_conflict": summary.prompt_hash_conflict,
-        "saved": summary.saved,
-    }
-
-
-def _comparison_document(comparison: Comparison) -> dict[str, Any]:
-    diff = comparison.diff
-    return {
-        "baseline_accuracy": comparison.baseline_accuracy,
-        "candidate_accuracy": comparison.candidate_accuracy,
-        "accuracy_delta": diff.global_delta,
-        "summary_score_delta": diff.summary_score_delta,
-        "delta_per_category": diff.delta_per_category,
-        "regressions": [_flipped_case_document(case) for case in diff.regressions],
-        "improvements": [_flipped_case_document(case) for case in diff.improvements],
-    }
-
-
-def _flipped_case_document(case: CaseDiff) -> dict[str, str]:
-    """A case that passes in one Run and fails in the other, with each Run's prediction."""
-    return {
-        "case_id": case.candidate.case_id,
-        "expected": case.candidate.expected_category,
-        "baseline": case.baseline.predicted_category,
-        "candidate": case.candidate.predicted_category,
-    }
 
 
 def _suite_comparison(console: Console, baseline: RunRecord, comparison: BaselineComparison) -> None:
@@ -459,6 +265,28 @@ def _promotion_required(summary: SuiteGateSummary) -> str:
         case None:
             return ""
     return f"Promotion required: {why}"
+
+
+def _promotion_refused(summary: PromotionSummary, refusal: PromotionRefusal) -> str:
+    """Why the Candidate run can't become the Baseline, in words."""
+    match refusal:
+        case PromotionRefusal.STALE:
+            why = (
+                f"the Run is stale: the Suite version changed since it ran ({summary.candidate.suite.version[:12]} → "
+                f"{summary.suite.version[:12]}), so its Golden dataset or Scorers differ. Gate the Suite again "
+                "and promote that Run."
+            )
+        case PromotionRefusal.OTHER_VARIANT:
+            run, declared = summary.candidate.variant, summary.variant
+            why = (
+                f"the Run evaluated another Variant than the one variant.yaml declares ({run.provider} {run.model} "
+                f"{run.fingerprint[:12]}, not {declared.provider} {declared.model} {declared.fingerprint[:12]}), "
+                "and the Baseline describes the declared one. Declare that Variant first, or gate the declared one "
+                "and promote that Run."
+            )
+        case PromotionRefusal.CRITICAL:
+            why = "the gate blocked the Run (Gate status critical), and Promotion never bypasses the gate."
+    return f"Promotion refused: {why} {summary.baseline_file} is unchanged."
 
 
 class _TextSuiteGateObserver:

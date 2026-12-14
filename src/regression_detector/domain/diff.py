@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
-from .metrics import accuracy, avg_summary_score, category_scores
-from .models import CaseDiff, CaseOutcome, Category, CategoryDelta, Run, RunDiff
+from .metrics import accuracy, category_scores
+from .models import CaseDiff, CaseOutcome, Category, CategoryDelta, RunDiff
 
 
 def diff_cases(baseline: Sequence[CaseOutcome], candidate: Sequence[CaseOutcome], categories: Sequence[Category]) -> RunDiff:
@@ -39,21 +39,3 @@ def diff_cases(baseline: Sequence[CaseOutcome], candidate: Sequence[CaseOutcome]
             for category in categories
         },
     )
-
-
-def diff_runs(baseline: Run, candidate: Run) -> RunDiff | None:
-    """Compare a Candidate run with its Baseline over every category, and the Judge's mean score.
-
-    Returns None when the Runs scored different Golden datasets: comparing
-    accuracy over different cases reports Regressions that never happened.
-    Equal dataset hashes also guarantee that both Runs hold the same case ids.
-    """
-    if baseline.dataset_hash != candidate.dataset_hash:
-        return None
-
-    baseline_score = avg_summary_score(baseline.result_cases)
-    candidate_score = avg_summary_score(candidate.result_cases)
-    summary_score_delta = candidate_score - baseline_score if baseline_score is not None and candidate_score is not None else None
-
-    diff = diff_cases(baseline.result_cases, candidate.result_cases, list(Category))
-    return diff.model_copy(update={"summary_score_delta": summary_score_delta})

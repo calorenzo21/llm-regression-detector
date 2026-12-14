@@ -22,6 +22,10 @@ class SuiteFileError(UsageError):
     """A Suite's file is missing or malformed: its suite.yaml, Golden dataset, prompt, variant.yaml or Baseline."""
 
 
+class RunFileError(UsageError):
+    """The Run file handed to promote is missing, or isn't a JSON report the gate wrote."""
+
+
 class InvalidOutputError(RegressionDetectorError):
     """The LLM answered, but its answer does not parse into the requested schema."""
 
@@ -36,6 +40,10 @@ class LLMTransportError(InfrastructureError):
 
 class ReportError(InfrastructureError):
     """A report could not be written where it was asked for."""
+
+
+class BaselineWriteError(InfrastructureError):
+    """The Baseline file could not be written where its Suite keeps it."""
 
 
 class NotificationError(InfrastructureError):
