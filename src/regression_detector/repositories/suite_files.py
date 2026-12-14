@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from yaml import YAMLError, safe_load
 
-from ..domain.models import Category, Dataset, DatasetCase, PromptConfig
+from ..domain.models import Category, Dataset, DatasetCase, Price, PromptConfig
 from ..domain.suite import Parameters, Provider, Scorers, Suite, Thresholds, Variant
 from ..exceptions import SuiteFileError
 from .validation import describe
@@ -47,6 +47,7 @@ class _VariantFile(BaseModel):
     provider: Provider
     model: str = Field(min_length=1)
     parameters: Parameters = Field(default_factory=Parameters)
+    price: Price | None = None
 
 
 def suite_directory(name: str) -> Path:
@@ -85,6 +86,7 @@ def load_variant(path: Path) -> Variant:
         model=declared.model,
         parameters=declared.parameters,
         prompt=load_prompt(str(path.parent / declared.prompt)),
+        price=declared.price,
     )
 
 

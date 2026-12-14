@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from .metrics import accuracy, category_scores
-from .models import CaseOutcome, Category, CategoryScore, GateStatus, Run
+from .metrics import accuracy, category_scores, footprint
+from .models import CaseOutcome, Category, CategoryScore, Footprint, GateStatus, Price, Run
 from .suite import Parameters, Provider, Suite, Variant
 
 
@@ -32,6 +32,8 @@ class VariantRecord(BaseModel):
     provider: Provider
     model: str
     parameters: Parameters
+    # The Price its Estimated cost was estimated at; None when it declared none, or the record predates Footprints
+    price: Price | None = None
     fingerprint: str
 
     @classmethod
@@ -41,6 +43,7 @@ class VariantRecord(BaseModel):
             provider=variant.provider,
             model=variant.model,
             parameters=variant.parameters,
+            price=variant.price,
             fingerprint=variant.fingerprint,
         )
 
@@ -48,8 +51,8 @@ class VariantRecord(BaseModel):
 class RunRecord(BaseModel):
     """A Run of a Variant against a Suite, as the Baseline file records it.
 
-    Its accuracy and per-category scores are derived from its cases, so a file
-    holds them for its readers and a read derives them again.
+    Its accuracy, per-category scores and Footprint are derived from its cases,
+    so a file holds them for its readers and a read derives them again.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -86,6 +89,11 @@ class RunRecord(BaseModel):
         """Each category the cases expect, in the order Category declares them."""
         present = {case.expected_category for case in self.cases}
         return category_scores(self.cases, [category for category in Category if category in present])
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def footprint(self) -> Footprint:
+        return footprint(self.cases, self.variant.price)
 
 
 class GatedRun(BaseModel):

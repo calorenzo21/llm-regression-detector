@@ -1,10 +1,11 @@
 """The self-contained HTML report of a Candidate run against its Baseline."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from html import escape
 
 from ..domain.baseline_gate import BaselineComparison
-from ..domain.models import CaseDiff, CaseOutcome, CaseResult, GateStatus, RunDiff
+from ..domain.models import CaseDiff, CaseOutcome, CaseResult, FigureDelta, FootprintDelta, GateStatus, RunDiff
 from ..domain.records import RunRecord
 
 _BANNER = {
@@ -81,7 +82,7 @@ def render_gate_report(
     candidate_summaries: dict[str, str],
 ) -> str:
     """The report of a Suite's Candidate run against its Baseline: what each Run evaluated, the signals
-    behind the Gate status, the scorecard per category, and every case that flipped.
+    behind the Gate status, the scorecard per category, both Footprints, and every case that flipped.
 
     `emails` and `candidate_summaries` map case ids to the Golden dataset's emails and the Candidate
     run's summaries, which the records leave out.
@@ -109,6 +110,13 @@ def render_gate_report(
   <tr><th>Segment</th><th>Cases</th><th>Baseline</th><th>Candidate</th><th>Δ</th></tr>
   {_score_row("<b>Overall</b>", len(candidate.cases), diff.baseline_accuracy, diff.candidate_accuracy)}
   {_category_rows(diff)}
+</table>
+
+<h2>Footprint</h2>
+<p>Latency, tokens and Estimated cost, against the Baseline's. They never change the Gate status.</p>
+<table>
+  <tr><th>Figure</th><th>Baseline</th><th>Candidate</th><th>Δ</th></tr>
+  {_footprint_rows(comparison.footprint)}
 </table>
 
 <h2>🔴 Regressions ({len(diff.regressions)})</h2>
@@ -152,3 +160,46 @@ def _score_row(label: str, cases: int, baseline_accuracy: float, candidate_accur
         f"<tr><td>{label}</td><td>{cases}</td><td>{baseline_accuracy:.2%}</td><td>{candidate_accuracy:.2%}</td>"
         f"<td style='color:{color};font-weight:600'>{delta * 100:+.2f} pts</td></tr>"
     )
+
+
+def _milliseconds(value: float) -> str:
+    return f"{value:,.0f} ms"
+
+
+def _tokens(value: float) -> str:
+    return f"{value:,.0f}"
+
+
+def _usd(value: float) -> str:
+    return f"${value:.4f}"
+
+
+# Each Footprint figure, by its field: its label, and how to show a value of it
+_FIGURES: tuple[tuple[str, str, Callable[[float], str]], ...] = (
+    ("latency_p50_ms", "Latency p50", _milliseconds),
+    ("latency_p95_ms", "Latency p95", _milliseconds),
+    ("total_tokens", "Tokens", _tokens),
+    ("estimated_cost_usd", "Estimated cost", _usd),
+)
+
+
+def _figure(value: float | None, unit: Callable[[float], str], signed: bool = False) -> str:
+    """A Footprint figure in its unit, or "unavailable"; `signed` shows a delta's sign, + for none."""
+    if value is None:
+        return "unavailable"
+    sign = "-" if value < 0 else "+" if signed else ""
+    return sign + unit(abs(value))
+
+
+def _footprint_rows(footprint: FootprintDelta) -> str:
+    rows = []
+    for name, label, unit in _FIGURES:
+        figure: FigureDelta = getattr(footprint, name)
+        delta = figure.delta
+        # Every figure is a cost: a rise is red
+        color = "#57606a" if not delta else "#cf222e" if delta > 0 else "#1a7f37"
+        rows.append(
+            f"<tr><td>{label}</td><td>{_figure(figure.baseline, unit)}</td><td>{_figure(figure.candidate, unit)}</td>"
+            f"<td style='color:{color};font-weight:600'>{_figure(delta, unit, signed=True)}</td></tr>"
+        )
+    return "\n  ".join(rows)

@@ -262,6 +262,36 @@ def test_upgrade_keeps_the_runs_stored_before_runs_had_a_suite(database_url):
     )
 
 
+def test_upgrade_keeps_the_runs_stored_before_runs_had_a_price(database_url):
+    _migrated_to(database_url, "0003")
+    run_id = uuid.uuid4()
+    with _connection(database_url) as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (id, timestamp, model, prompt_version, prompt_hash, dataset_hash, suite, provider) "
+                "VALUES (:id, '2026-03-01T09:30:00+00:00', 'qwen2.5:7b', 1, 'prompt-hash', 'dataset-hash', "
+                "'email-triage', 'ollama')"
+            ),
+            {"id": str(run_id)},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO case_results VALUES "
+                "(:run_id, 'account-001', 'account', 'account', 'Expected.', 'Predicted.', :success, 'easy', 90.0, 10, 5, NULL)"
+            ),
+            {"run_id": str(run_id), "success": True},
+        )
+
+    with RunHistory(database_url) as history:
+        history.upgrade()
+        stored = history.latest_run()
+
+    assert stored is not None
+    assert (stored.id, stored.suite, stored.provider) == (run_id, "email-triage", "ollama")
+    assert stored.price is None
+    assert (stored.result_cases[0].latency_ms, stored.result_cases[0].input_tokens) == (90.0, 10)
+
+
 def test_upgrading_an_upgraded_history_changes_nothing(database_url, factory):
     run = factory({"c1": (Category.ACCOUNT, Category.ACCOUNT)})
     with RunHistory(database_url) as history:

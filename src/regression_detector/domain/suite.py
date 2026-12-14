@@ -14,7 +14,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .models import Category, Dataset, PromptConfig
+from .models import Category, Dataset, Price, PromptConfig
 
 
 def _digest(content: Any) -> str:
@@ -114,13 +114,16 @@ class Variant(BaseModel):
     parameters: Parameters
     # The prompt file's content
     prompt: PromptConfig
+    # None when variant.yaml declares none, which leaves the Estimated cost unavailable
+    price: Price | None = None
 
     @property
     def fingerprint(self) -> str:
         """The hash of what the Variant sends: the prompt's content, the provider, the model and the parameters.
 
         The prompt file's name, its declared version and its timestamp are
-        left out: renaming a file changes nothing the model sees.
+        left out: renaming a file changes nothing the model sees. So is the
+        Price, which changes only what the calls cost.
         """
         return _digest(
             {

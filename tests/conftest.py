@@ -1,11 +1,12 @@
 """Shared fixtures: factories of synthetic Runs, which never touch an LLM."""
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import pytest
 
-from regression_detector.domain.models import CaseOutcome, CaseResult, Category, Difficulty, Run
+from regression_detector.domain.models import CallStats, CaseOutcome, CaseResult, Category, Difficulty, Price, Run
 from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
 from regression_detector.domain.suite import Parameters, Provider
 
@@ -61,8 +62,16 @@ def make_record(
     fingerprint: str = "variant-fingerprint",
     model: str = "test-model",
     source_commit: str | None = None,
+    calls: Sequence[CallStats] | None = None,
+    price: Price | None = None,
 ) -> RunRecord:
-    """A Run as the Baseline file records it. outcomes: {case_id: (expected, predicted)}."""
+    """A Run as the Baseline file records it. outcomes: {case_id: (expected, predicted)}.
+
+    `calls` are what each case's call measured, in the order of `outcomes`;
+    without them, the cases measured nothing, as in a Baseline file from
+    before Footprints. `price` is the Variant's.
+    """
+    measured: Sequence[CallStats | None] = calls if calls is not None else [None] * len(outcomes)
     return RunRecord(
         run_id=uuid.uuid4(),
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
@@ -73,6 +82,7 @@ def make_record(
             provider=Provider.OLLAMA,
             model=model,
             parameters=Parameters(),
+            price=price,
             fingerprint=fingerprint,
         ),
         cases=tuple(
@@ -82,8 +92,10 @@ def make_record(
                 predicted_category=predicted,
                 success=expected == predicted,
                 difficulty=Difficulty.EASY,
+                # CallStats names its figures as a case records them
+                **(call.model_dump() if call is not None else {}),
             )
-            for case_id, (expected, predicted) in outcomes.items()
+            for (case_id, (expected, predicted)), call in zip(outcomes.items(), measured, strict=True)
         ),
     )
 

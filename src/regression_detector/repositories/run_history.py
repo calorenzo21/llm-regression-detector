@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..db import migrations
 from ..db.engine import make_engine
 from ..db.tables import CaseResultRow, RunRow
-from ..domain.models import CaseResult, Run, RunSummary
+from ..domain.models import CaseResult, Price, Run, RunSummary
 from ..exceptions import RunHistoryError, RunHistoryNotMigratedError
 
 
@@ -147,6 +147,8 @@ def _to_row(run: Run) -> RunRow:
         variant_fingerprint=run.variant_fingerprint,
         provider=run.provider,
         source_commit=run.source_commit,
+        price_input_usd_per_mtok=run.price.input_usd_per_mtok if run.price is not None else None,
+        price_output_usd_per_mtok=run.price.output_usd_per_mtok if run.price is not None else None,
         case_results=[CaseResultRow(**case.model_dump(mode="json")) for case in run.result_cases],
     )
 
@@ -166,6 +168,14 @@ def _to_run(row: RunRow) -> Run:
             "variant_fingerprint": row.variant_fingerprint,
             "provider": row.provider,
             "source_commit": row.source_commit,
+            "price": _to_price(row),
             "result_cases": [CaseResult.model_validate(case, from_attributes=True) for case in row.case_results],
         }
     )
+
+
+def _to_price(row: RunRow) -> Price | None:
+    """The Run's Price, stored as two columns that are both set or both None."""
+    if row.price_input_usd_per_mtok is None or row.price_output_usd_per_mtok is None:
+        return None
+    return Price(input_usd_per_mtok=row.price_input_usd_per_mtok, output_usd_per_mtok=row.price_output_usd_per_mtok)

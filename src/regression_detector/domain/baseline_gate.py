@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from .diff import diff_cases
 from .gate import GateDecision, decide
-from .models import Category, GateStatus, RunDiff
+from .models import Category, FootprintDelta, GateStatus, RunDiff
 from .records import RunRecord
 from .suite import Thresholds
 
@@ -35,12 +35,16 @@ class OutdatedBaseline:
 
 
 class BaselineComparison(BaseModel):
-    """A Candidate run diffed case by case with its Baseline, and the Gate status that follows."""
+    """A Candidate run diffed case by case with its Baseline, the Gate status that follows, and both Footprints.
+
+    The Footprints are reported, never gated: the decision comes from the diff alone.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     diff: RunDiff
     decision: GateDecision
+    footprint: FootprintDelta
 
 
 class GateResult(BaseModel):
@@ -78,4 +82,7 @@ def gate_against_baseline(
     decision = decide(diff, thresholds)
     variant_changed = baseline.variant.fingerprint != candidate.variant.fingerprint
     promotion = PromotionReason.VARIANT_CHANGED if variant_changed and decision.status is not GateStatus.CRITICAL else None
-    return GateResult(comparison=BaselineComparison(diff=diff, decision=decision), promotion_required=promotion)
+    footprint = FootprintDelta.between(baseline.footprint, candidate.footprint)
+    return GateResult(
+        comparison=BaselineComparison(diff=diff, decision=decision, footprint=footprint), promotion_required=promotion
+    )

@@ -47,6 +47,10 @@ class RunRow(Base):
     variant_fingerprint: Mapped[str | None]
     provider: Mapped[str | None]
     source_commit: Mapped[str | None]
+    # The Variant's Price in USD per million tokens. None when it declared none,
+    # and for the Runs that predate Prices.
+    price_input_usd_per_mtok: Mapped[float | None]
+    price_output_usd_per_mtok: Mapped[float | None]
 
     case_results: Mapped[list[CaseResultRow]] = relationship(
         cascade="all, delete-orphan",

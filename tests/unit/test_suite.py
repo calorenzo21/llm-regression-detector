@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from regression_detector.domain.models import Category, Dataset, DatasetCase, Difficulty, Example, PromptConfig
+from regression_detector.domain.models import Category, Dataset, DatasetCase, Difficulty, Example, Price, PromptConfig
 from regression_detector.domain.suite import Parameters, Provider, Scorers, Suite, Thresholds, Variant
 
 B, T = Category.BILLING, Category.TECHNICAL
@@ -70,6 +70,7 @@ def _variant(
     prompt_file: str = "prompts/classifier_v1.yaml",
     model: str = "qwen2.5:7b",
     temperature: float = 0,
+    price: Price | None = None,
 ) -> Variant:
     return Variant(
         prompt_file=prompt_file,
@@ -77,6 +78,7 @@ def _variant(
         model=model,
         parameters=Parameters(temperature=temperature),
         prompt=prompt or _prompt(),
+        price=price,
     )
 
 
@@ -98,3 +100,10 @@ def test_the_prompt_files_name_and_metadata_leave_the_fingerprint_alone():
     renamed = _variant(prompt=_prompt(version=2), prompt_file="prompts/classifier_v2.yaml")
 
     assert renamed.fingerprint == _variant().fingerprint
+
+
+def test_the_price_leaves_the_fingerprint_alone():
+    priced = _variant(price=Price(input_usd_per_mtok=1, output_usd_per_mtok=5))
+    repriced = _variant(price=Price(input_usd_per_mtok=3, output_usd_per_mtok=15))
+
+    assert priced.fingerprint == repriced.fingerprint == _variant().fingerprint
