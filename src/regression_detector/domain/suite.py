@@ -12,7 +12,7 @@ from collections import Counter
 from enum import StrEnum
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from .models import Category, Dataset, Price, PromptConfig
 
@@ -91,15 +91,21 @@ class Suite(BaseModel):
 
 
 class Provider(StrEnum):
+    ANTHROPIC = "anthropic"
     OLLAMA = "ollama"
 
 
 class Parameters(BaseModel):
-    """The sampling parameters a Variant calls its model with."""
+    """The sampling parameters a Variant calls its model with. One left out takes its provider adapter's default."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    temperature: float = Field(default=0, ge=0, le=2)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+
+    @model_serializer(mode="wrap")
+    def _declared_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """The parameters as variant.yaml declares them: one left out stays out of the files and the fingerprint."""
+        return {name: value for name, value in handler(self).items() if value is not None}
 
 
 class Variant(BaseModel):
@@ -116,6 +122,12 @@ class Variant(BaseModel):
     prompt: PromptConfig
     # None when variant.yaml declares none, which leaves the Estimated cost unavailable
     price: Price | None = None
+
+    @model_validator(mode="after")
+    def _parameters_fit_the_provider(self) -> Self:
+        if self.provider is Provider.ANTHROPIC and self.parameters.temperature is not None:
+            raise ValueError(f"{self.provider} takes no temperature: the Messages API rejects sampling parameters")
+        return self
 
     @property
     def fingerprint(self) -> str:

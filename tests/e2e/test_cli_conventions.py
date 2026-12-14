@@ -2,7 +2,7 @@
 
 import json
 
-import httpx
+import httpx2
 import pytest
 
 from .conftest import classify
@@ -68,7 +68,7 @@ def test_verbose_logs_each_case_to_stderr(email_triage, ollama, gate, output_for
 
 
 def test_under_format_json_an_error_leaves_stdout_empty_and_goes_to_stderr(email_triage, ollama, gate):
-    ollama.fails_classification(email_triage.cases[0].email, httpx.ConnectError("Connection refused"))
+    ollama.fails_classification(email_triage.cases[0].email, httpx2.ConnectError("Connection refused"))
 
     result = gate("--format", "json")
 

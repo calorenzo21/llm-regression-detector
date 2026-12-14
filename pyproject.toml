@@ -5,7 +5,8 @@ description = "Model Regression Detection System: CI/CD for LLM behaviour"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
-    "httpx>=0.29.0",
+    "anthropic>=2.21.0",
+    "httpx2>=2.18.1",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.16.4",

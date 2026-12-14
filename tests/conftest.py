@@ -81,7 +81,7 @@ def make_record(
             prompt_file="prompts/classifier_v1.yaml",
             provider=Provider.OLLAMA,
             model=model,
-            parameters=Parameters(),
+            parameters=Parameters(temperature=0),
             price=price,
             fingerprint=fingerprint,
         ),

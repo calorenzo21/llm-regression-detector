@@ -1,0 +1,120 @@
+"""Anthropic's Messages API through the official SDK: the hosted provider CI gates on."""
+
+import asyncio
+from collections.abc import Sequence
+from time import perf_counter
+
+import httpx2
+from anthropic import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AsyncAnthropic,
+    DefaultAsyncHttpxClient,
+    omit,
+    transform_schema,
+)
+from anthropic.types import Message as AnthropicMessage
+from anthropic.types import MessageParam
+from pydantic import BaseModel, ValidationError
+
+from ...domain.models import CallStats, Message
+from ...exceptions import InvalidOutputError, LLMTransportError
+from .base import LLMClient, LLMResponse
+
+API_URL = "https://api.anthropic.com"
+# Room for a short answer after the adaptive thinking that current Claude models run by
+# default, since thinking counts toward it
+MAX_TOKENS = 16_000
+
+
+class AnthropicClient(LLMClient):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout_seconds: float,
+        transport: httpx2.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.model = model
+        self._timeout_seconds = timeout_seconds
+        # The SDK bounds each phase of a request; _create also bounds the whole call
+        self._client = AsyncAnthropic(
+            api_key=api_key,
+            # Given here so the SDK doesn't read ANTHROPIC_BASE_URL: only the settings read the environment
+            base_url=API_URL,
+            timeout=timeout_seconds,
+            # Off, so a call makes the same attempts whatever its provider
+            max_retries=0,
+            http_client=DefaultAsyncHttpxClient(transport=transport),
+        )
+
+    async def complete[T: BaseModel](self, messages: Sequence[Message], output_schema: type[T]) -> LLMResponse[T]:
+        system, conversation = _split_system(messages)
+        start = perf_counter()
+        response = await self._create(system, conversation, output_schema)
+        latency_ms = (perf_counter() - start) * 1000
+
+        # A refusal or a cut-off answer holds no complete output, whatever its text
+        if response.stop_reason != "end_turn":
+            raise InvalidOutputError(f"{self.model} did not finish its answer: stop_reason {response.stop_reason}")
+        # A thinking block may come first: the answer is the text
+        text = "".join(block.text for block in response.content if block.type == "text")
+        try:
+            output = output_schema.model_validate_json(text)
+        except ValidationError as exc:
+            raise InvalidOutputError(
+                f"{self.model} answered outside the {output_schema.__name__} schema: {text[:200]!r}"
+            ) from exc
+
+        stats = CallStats(
+            latency_ms=latency_ms,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+        )
+        return LLMResponse(output=output, stats=stats)
+
+    async def _create(self, system: str, conversation: list[MessageParam], output_schema: type[BaseModel]) -> AnthropicMessage:
+        try:
+            async with asyncio.timeout(self._timeout_seconds):
+                response = await self._client.messages.create(
+                    model=self.model,
+                    max_tokens=MAX_TOKENS,
+                    system=system if system else omit,
+                    messages=conversation,
+                    # The API constrains the answer to this JSON schema, rewritten into the subset it supports
+                    output_config={"format": {"type": "json_schema", "schema": transform_schema(output_schema)}},
+                )
+        except (TimeoutError, APITimeoutError) as exc:
+            raise LLMTransportError(f"Anthropic did not answer within {self._timeout_seconds:g}s") from exc
+        except APIStatusError as exc:
+            raise LLMTransportError(f"Anthropic answered HTTP {exc.status_code}{_error_detail(exc)}") from exc
+        except APIConnectionError as exc:
+            cause = exc.__cause__ or exc
+            raise LLMTransportError(f"Could not reach Anthropic at {API_URL}: {type(cause).__name__} {cause}".strip()) from exc
+        # The SDK hands back a body that isn't JSON as it came, such as a proxy's sign-in page
+        if not isinstance(response, AnthropicMessage):
+            raise LLMTransportError("Anthropic sent something other than a Messages API response")
+        return response
+
+    async def aclose(self) -> None:
+        await self._client.close()
+
+
+def _split_system(messages: Sequence[Message]) -> tuple[str, list[MessageParam]]:
+    """The system prompt, which the Messages API takes apart, and the conversation of user and assistant turns."""
+    system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
+    conversation: list[MessageParam] = []
+    for message in messages:
+        if message["role"] == "user":
+            conversation.append({"role": "user", "content": message["content"]})
+        elif message["role"] == "assistant":
+            conversation.append({"role": "assistant", "content": message["content"]})
+    return system, conversation
+
+
+def _error_detail(error: APIStatusError) -> str:
+    """The API explains an error with a type and a message; a proxy in front of it may send a page instead."""
+    if error.type and error.api_message:
+        return f" ({error.type}): {error.api_message}"
+    return f": {error.response.text[:200]}"

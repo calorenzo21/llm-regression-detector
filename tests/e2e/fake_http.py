@@ -1,7 +1,8 @@
-"""The one fake in the tests: a scripted httpx transport at the HTTP edge.
+"""The one fake in the tests: a scripted httpx2 transport at the HTTP edge.
 
-It speaks Ollama's chat API and the Slack webhook. A request that no test
-scripted fails the test, so an end-to-end test can never reach the network.
+It speaks Ollama's chat API, Anthropic's Messages API and the Slack webhook. A
+request that no test scripted fails the test, so an end-to-end test can never
+reach the network.
 """
 
 from __future__ import annotations
@@ -11,13 +12,18 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 # What every scripted Ollama answer reports about the call
 DURATION_NS = 250_000_000
 PROMPT_TOKENS = 120
 COMPLETION_TOKENS = 30
+
+ANTHROPIC_API = "https://api.anthropic.com"
+# What every scripted Anthropic answer reports about the call
+INPUT_TOKENS = 140
+OUTPUT_TOKENS = 45
 
 
 @dataclass(frozen=True)
@@ -51,7 +57,7 @@ class FakeOllama:
         """Answer the classification of `email` with raw content, valid or not."""
         self._classifications[email] = _Reply(content=content)
 
-    def fails_classification(self, email: str, error: httpx.HTTPError) -> None:
+    def fails_classification(self, email: str, error: httpx2.HTTPError) -> None:
         """Raise `error` in the transport, as a dropped connection or a timeout would."""
         self._classifications[email] = _Reply(error=error)
 
@@ -76,7 +82,7 @@ class FakeOllama:
     def answers_verdict(self, summary: str, content: str) -> None:
         self._verdicts[summary] = _Reply(content=content)
 
-    async def handle(self, request: httpx.Request) -> httpx.Response:
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
         chat = json.loads(request.content)
         self.chats.append(chat)
         last_message = chat["messages"][-1]["content"]
@@ -95,10 +101,10 @@ class FakeOllama:
         if reply.error is not None:
             raise reply.error
         if reply.proxy_body is not None:
-            return httpx.Response(reply.status, text=reply.proxy_body)
+            return httpx2.Response(reply.status, text=reply.proxy_body)
         if reply.status != 200:
-            return httpx.Response(reply.status, json={"error": reply.content})
-        return httpx.Response(
+            return httpx2.Response(reply.status, json={"error": reply.content})
+        return httpx2.Response(
             200,
             json={
                 "model": chat["model"],
@@ -112,41 +118,155 @@ class FakeOllama:
         )
 
 
+@dataclass(frozen=True)
+class _Message:
+    """One scripted answer of the Messages API: a message, an API error, or an error in the transport."""
+
+    text: str = ""
+    stop_reason: str = "end_turn"
+    status: int = 200
+    error_type: str = ""
+    error: Exception | None = None
+    delay_seconds: float = 0
+    # A whole body sent in place of the API's JSON, as a proxy in front of it might
+    proxy_body: str | None = None
+
+
+class FakeAnthropic:
+    """Anthropic's Messages API, answering only the classifications a test scripted.
+
+    Like the real API, it refuses a request without its API key, one with a
+    system prompt among the messages, and one with a sampling parameter, which
+    Claude Haiku 5.5 doesn't accept. Every message starts with a thinking
+    block, as a model with adaptive thinking answers.
+    """
+
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
+        self.requests: list[dict[str, Any]] = []
+        self._classifications: dict[str, _Message] = {}
+
+    def classifies(self, email: str, category: str, summary: str = "A one-line summary.", after_seconds: float = 0) -> None:
+        self._classifications[email] = _Message(
+            text=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds
+        )
+
+    def answers_classification(self, email: str, text: str, stop_reason: str = "end_turn") -> None:
+        """Answer the classification of `email` with raw text, valid or not, and why the model stopped."""
+        self._classifications[email] = _Message(text=text, stop_reason=stop_reason)
+
+    def refuses_classification(self, email: str, status: int, error_type: str, message: str) -> None:
+        """Answer with an API error, as the API does for a bad key, an unknown model or an overload."""
+        self._classifications[email] = _Message(text=message, status=status, error_type=error_type)
+
+    def fails_classification(self, email: str, error: httpx2.HTTPError) -> None:
+        """Raise `error` in the transport, as a dropped connection or a timeout would."""
+        self._classifications[email] = _Message(error=error)
+
+    def answers_classification_as_a_proxy(self, email: str, status: int, body: str) -> None:
+        """Answer the classification of `email` with `body` alone, not the API's JSON, as a proxy in front of it might."""
+        self._classifications[email] = _Message(status=status, proxy_body=body)
+
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+        if request.headers.get("authorization") != f"Bearer {self.api_key}":
+            return _anthropic_error(401, "authentication_error", "invalid x-api-key")
+        body = json.loads(request.content)
+        self.requests.append(body)
+        refusal = _invalid_request(body)
+        if refusal is not None:
+            return _anthropic_error(400, "invalid_request_error", refusal)
+
+        requested = body.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
+        last_message = body["messages"][-1]["content"]
+        reply = self._classifications.get(last_message) if "category" in requested else None
+        if reply is None:
+            pytest.fail(f"Unscripted Anthropic message for schema {sorted(requested)}: {last_message[:80]!r}")
+        await asyncio.sleep(reply.delay_seconds)
+        if reply.error is not None:
+            raise reply.error
+        if reply.proxy_body is not None:
+            return httpx2.Response(reply.status, text=reply.proxy_body)
+        if reply.status != 200:
+            return _anthropic_error(reply.status, reply.error_type, reply.text)
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_01FakeMessage",
+                "type": "message",
+                "role": "assistant",
+                "model": body["model"],
+                "content": [
+                    {"type": "thinking", "thinking": "", "signature": "fake-signature"},
+                    {"type": "text", "text": reply.text},
+                ],
+                "stop_reason": reply.stop_reason,
+                "stop_sequence": None,
+                "usage": {"input_tokens": INPUT_TOKENS, "output_tokens": OUTPUT_TOKENS},
+            },
+        )
+
+
+def _invalid_request(body: dict[str, Any]) -> str | None:
+    """Why the real API would answer `body` with a 400, among the mistakes an adapter can make."""
+    for parameter in ("temperature", "top_p", "top_k"):
+        if parameter in body:
+            return f"{parameter}: Extra inputs are not permitted"
+    for index, message in enumerate(body["messages"]):
+        if message["role"] not in ("user", "assistant"):
+            return f"messages.{index}.role: Input should be 'user' or 'assistant'"
+    return None
+
+
+def _anthropic_error(status: int, error_type: str, message: str) -> httpx2.Response:
+    return httpx2.Response(
+        status,
+        json={"type": "error", "error": {"type": error_type, "message": message}, "request_id": "req_01FakeRequest"},
+    )
+
+
 class FakeSlackWebhook:
     """A Slack incoming webhook that records what it was sent, or fails in the transport before it arrives."""
 
-    def __init__(self, status: int, error: httpx.HTTPError | None) -> None:
+    def __init__(self, status: int, error: httpx2.HTTPError | None) -> None:
         self.status = status
         self.error = error
         self.messages: list[str] = []
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         if self.error is not None:
             raise self.error
         self.messages.append(json.loads(request.content)["text"])
-        return httpx.Response(self.status, text="ok" if self.status == 200 else "invalid_payload")
+        return httpx2.Response(self.status, text="ok" if self.status == 200 else "invalid_payload")
 
 
-class FakeHTTP(httpx.AsyncBaseTransport):
+class FakeHTTP(httpx2.AsyncBaseTransport):
     def __init__(self) -> None:
-        self.requests: list[httpx.Request] = []
-        self.unscripted: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
+        self.unscripted: list[httpx2.Request] = []
         self._ollama: dict[str, FakeOllama] = {}
+        self._anthropic: FakeAnthropic | None = None
         self._slack: dict[str, FakeSlackWebhook] = {}
 
     def ollama(self, host: str) -> FakeOllama:
         """The Ollama server at `host`, such as "http://ollama.test:11434"."""
-        return self._ollama.setdefault(str(httpx.URL(host).copy_with(path="/")), FakeOllama())
+        return self._ollama.setdefault(str(httpx2.URL(host).copy_with(path="/")), FakeOllama())
 
-    def slack_webhook(self, url: str, status: int = 200, error: httpx.HTTPError | None = None) -> FakeSlackWebhook:
+    def anthropic(self, api_key: str) -> FakeAnthropic:
+        """Anthropic's Messages API, which accepts only `api_key`."""
+        self._anthropic = FakeAnthropic(api_key)
+        return self._anthropic
+
+    def slack_webhook(self, url: str, status: int = 200, error: httpx2.HTTPError | None = None) -> FakeSlackWebhook:
         self._slack[url] = FakeSlackWebhook(status, error)
         return self._slack[url]
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         origin = str(request.url.copy_with(path="/", query=None))
         if request.method == "POST" and request.url.path == "/api/chat" and origin in self._ollama:
             return await self._ollama[origin].handle(request)
+        if request.method == "POST" and str(request.url) == f"{ANTHROPIC_API}/v1/messages" and self._anthropic is not None:
+            return await self._anthropic.handle(request)
         if request.method == "POST" and str(request.url) in self._slack:
             return self._slack[str(request.url)].handle(request)
         self.unscripted.append(request)

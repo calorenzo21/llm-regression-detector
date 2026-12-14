@@ -6,7 +6,7 @@ Exit codes: 0 ok or warning, 1 critical, 2 usage error, 3 Promotion required, 4 
 import json
 import re
 
-import httpx
+import httpx2
 import pytest
 
 from regression_detector.domain.models import CallStats
@@ -210,7 +210,7 @@ def test_a_baseline_of_an_outdated_schema_requires_promotion(email_triage, ollam
 
 def test_an_unreachable_provider_is_an_infrastructure_error(email_triage, ollama, gate):
     email_triage.baseline()
-    ollama.fails_classification(email_triage.cases[0].email, httpx.ConnectError("Connection refused"))
+    ollama.fails_classification(email_triage.cases[0].email, httpx2.ConnectError("Connection refused"))
 
     result = gate()
 
