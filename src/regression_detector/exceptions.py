@@ -1,8 +1,8 @@
 """The project's error vocabulary, under a single root.
 
-Clients and repositories translate library errors (httpx2, pydantic,
-SQLAlchemy) into these, so callers handle one set of exceptions whatever
-provider or library sits underneath.
+Clients and repositories translate library errors (the Anthropic SDK,
+httpx2, pydantic, SQLAlchemy) into these, so callers handle one set of
+exceptions whatever provider or library sits underneath.
 """
 
 

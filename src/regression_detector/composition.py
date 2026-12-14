@@ -8,11 +8,12 @@ from collections.abc import Callable
 
 import httpx2
 
-from .clients.llm import LLMClient, OllamaClient
+from .clients.llm import AnthropicClient, LLMClient, OllamaClient
 from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
 from .domain.metrics import DriftConfig
 from .domain.suite import Provider, Variant
+from .exceptions import ConfigurationError
 from .repositories.run_history import RunHistory
 from .services import SuiteGate
 
@@ -20,6 +21,17 @@ from .services import SuiteGate
 def make_variant_client(settings: Settings, variant: Variant, transport: httpx2.AsyncBaseTransport | None = None) -> LLMClient:
     """The LLM a Variant declares: its provider's adapter, on its model, with its parameters."""
     match variant.provider:
+        case Provider.ANTHROPIC:
+            if settings.llm.anthropic_api_key is None:
+                raise ConfigurationError(
+                    f"The Variant runs on {variant.provider}, which needs an API key: set LLM__ANTHROPIC_API_KEY."
+                )
+            return AnthropicClient(
+                api_key=settings.llm.anthropic_api_key.get_secret_value(),
+                model=variant.model,
+                timeout_seconds=settings.llm.timeout_seconds,
+                transport=transport,
+            )
         case Provider.OLLAMA:
             return OllamaClient(
                 host=str(settings.llm.ollama_host),

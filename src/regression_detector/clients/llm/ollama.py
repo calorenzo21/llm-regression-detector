@@ -32,12 +32,12 @@ class OllamaClient(LLMClient):
         model: str,
         timeout_seconds: float,
         transport: httpx2.AsyncBaseTransport | None = None,
-        temperature: float = 0,
+        temperature: float | None = None,
     ) -> None:
         self.model = model
         self._host = host
         # 0 by default: deterministic answers, so a delta between Runs is signal rather than sampling noise
-        self._temperature = temperature
+        self._temperature = 0 if temperature is None else temperature
         self._timeout_seconds = timeout_seconds
         # httpx2 bounds each phase of a request; _post_chat also bounds the whole call
         self._http = httpx2.AsyncClient(base_url=host, timeout=timeout_seconds, transport=transport)

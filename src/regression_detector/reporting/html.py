@@ -136,9 +136,10 @@ def render_gate_report(
 
 def _variant(record: RunRecord) -> str:
     variant = record.variant
+    parameters = "".join(f", {escape(name)} {value:g}" for name, value in variant.parameters.model_dump().items())
     return (
-        f"{escape(variant.provider)} <code>{escape(variant.model)}</code>, {escape(variant.prompt_file)}, "
-        f"temperature {variant.parameters.temperature:g} (fingerprint <code>{variant.fingerprint[:12]}</code>)"
+        f"{escape(variant.provider)} <code>{escape(variant.model)}</code>, {escape(variant.prompt_file)}{parameters} "
+        f"(fingerprint <code>{variant.fingerprint[:12]}</code>)"
     )
 
 

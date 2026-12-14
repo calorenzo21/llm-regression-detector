@@ -20,10 +20,12 @@ from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRe
 from regression_detector.repositories.baseline_file import write_baseline
 from regression_detector.repositories.suite_files import load_suite, load_variant
 
-from .fake_http import FakeHTTP, FakeOllama
+from .fake_http import FakeAnthropic, FakeHTTP, FakeOllama
 
 ENV_TEST = Path(__file__).parents[2] / ".env.test"
 OLLAMA_HOST = "http://ollama.test:11434"
+# The key the fake Messages API accepts, which no output may ever show
+ANTHROPIC_API_KEY = "sk-ant-api03-test-key-never-printed"
 
 
 # Read before the settings groups existed. The CLI warns when it finds them.
@@ -77,6 +79,13 @@ def ollama(http: FakeHTTP) -> FakeOllama:
     return http.ollama(OLLAMA_HOST)
 
 
+@pytest.fixture
+def anthropic(http: FakeHTTP, monkeypatch: pytest.MonkeyPatch) -> FakeAnthropic:
+    """Anthropic's Messages API, with its key in the tests' settings."""
+    monkeypatch.setenv("LLM__ANTHROPIC_API_KEY", ANTHROPIC_API_KEY)
+    return http.anthropic(ANTHROPIC_API_KEY)
+
+
 @dataclass(frozen=True)
 class CliResult:
     exit_code: int
@@ -115,10 +124,19 @@ LENIENT_THRESHOLDS = "thresholds:\n  warning: 3\n  critical: 20\n  category_coll
 VARIANT_MODEL = "variant-model"
 
 
-def variant_yaml(model: str = VARIANT_MODEL, temperature: float = 0, price: tuple[float, float] | None = None) -> str:
-    """A variant.yaml on the Suite's prompt; `price` is in USD per million input and output tokens."""
-    declared = f"prompt: prompts/classifier_v1.yaml\nprovider: ollama\nmodel: {model}\n"
-    declared += f"parameters:\n  temperature: {temperature}\n"
+def variant_yaml(
+    model: str = VARIANT_MODEL,
+    temperature: float | None = 0,
+    price: tuple[float, float] | None = None,
+    provider: str = "ollama",
+) -> str:
+    """A variant.yaml on the Suite's prompt; `price` is in USD per million input and output tokens.
+
+    A temperature of None leaves the parameters out.
+    """
+    declared = f"prompt: prompts/classifier_v1.yaml\nprovider: {provider}\nmodel: {model}\n"
+    if temperature is not None:
+        declared += f"parameters:\n  temperature: {temperature}\n"
     if price is not None:
         declared += f"price:\n  input_usd_per_mtok: {price[0]}\n  output_usd_per_mtok: {price[1]}\n"
     return declared
@@ -190,14 +208,14 @@ class SuiteDirectory:
 
 def classify(
     suite: SuiteDirectory,
-    ollama: FakeOllama,
+    provider: FakeOllama | FakeAnthropic,
     as_category: Category | None = None,
     except_for: dict[str, Category] | None = None,
 ) -> None:
     """Script every case of `suite`: right, or as `as_category`; `except_for` maps case ids to their own answer."""
     for case in suite.cases:
         category = (except_for or {}).get(case.id, as_category or case.expected_category)
-        ollama.classifies(case.email, category)
+        provider.classifies(case.email, category)
 
 
 @pytest.fixture

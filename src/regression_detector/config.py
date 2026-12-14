@@ -48,6 +48,8 @@ class LLMSettings(_Group):
     # The Judge's model when JUDGE__MODEL is empty: the classifier runs on the model its Variant declares
     model: str = "qwen2.5:7b"
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    # Needed only by a Variant whose provider is anthropic
+    anthropic_api_key: SecretStr | None = None
     timeout_seconds: float = Field(default=120, gt=0)
 
     @field_validator("ollama_host", mode="before")

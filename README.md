@@ -23,6 +23,7 @@ suites/<suite>/*.jsonl      ┘   (40 casos, temp=0)       ├─> diff ──> 
 ## Quickstart
 
 Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con un modelo descargado (`ollama pull qwen2.5:7b`).
+Una Variant con `provider: anthropic` corre en el API de Anthropic y necesita la key en `LLM__ANTHROPIC_API_KEY`.
 
 ```bash
 make setup                                                     # dependencias en Python 3.12 + git hooks
@@ -141,7 +142,7 @@ cualquier cifra de un Baseline promovido antes de que existiera el Footprint: el
 src/regression_detector/
 ├── domain/          reglas del gate, sin I/O: modelos, métricas, diff, política de Gate status
 ├── services/        casos de uso: evaluar una Variant, gatear un Candidate run, promoverlo, historial y drift
-├── clients/         llm/ (LLMClient + adaptador Ollama) y notifiers/ (Slack, consola)
+├── clients/         llm/ (LLMClient + adaptadores Anthropic y Ollama) y notifiers/ (Slack, consola)
 ├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLAlchemy)
 ├── db/              engine, tablas ORM y aplicación de las migraciones (en migrations/, fuera del paquete)
 ├── reporting/       reportes HTML y JSON del gate
@@ -163,4 +164,4 @@ reportes como artifact, comenta el PR y **falla el job con cualquier salida dist
 crítico, Promotion requerida o error de infraestructura. Lint y tests corren aparte, en `ci.yml`.
 
 Docker: `docker build -t regression-detector .` — el modelo NO va dentro de la imagen;
-se conecta a un Ollama externo vía `LLM__OLLAMA_HOST`.
+se conecta a un Ollama externo vía `LLM__OLLAMA_HOST`, o a Anthropic con `LLM__ANTHROPIC_API_KEY`.

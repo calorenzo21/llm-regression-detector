@@ -80,13 +80,17 @@ def load_suite(directory: Path) -> Suite:
 def load_variant(path: Path) -> Variant:
     """The Variant `path` declares, with the content of its prompt file."""
     declared = _validated(_VariantFile, _read_yaml(path), path)
-    return Variant(
-        prompt_file=declared.prompt,
-        provider=declared.provider,
-        model=declared.model,
-        parameters=declared.parameters,
-        prompt=load_prompt(str(path.parent / declared.prompt)),
-        price=declared.price,
+    return _validated(
+        Variant,
+        {
+            "prompt_file": declared.prompt,
+            "provider": declared.provider,
+            "model": declared.model,
+            "parameters": declared.parameters,
+            "prompt": load_prompt(str(path.parent / declared.prompt)),
+            "price": declared.price,
+        },
+        path,
     )
 
 
