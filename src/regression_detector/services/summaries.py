@@ -98,6 +98,8 @@ class PromotionSummary:
     candidate: RunRecord
     # The Suite as it is now, which the Candidate run must still measure
     suite: SuiteRecord
+    # The Variant the Suite declares, which the Candidate run must have evaluated
+    variant: VariantRecord
     baseline_file: Path
     # None when the Run was promoted
     refusal: PromotionRefusal | None

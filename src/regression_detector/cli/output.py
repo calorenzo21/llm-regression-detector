@@ -276,6 +276,14 @@ def _promotion_refused(summary: PromotionSummary, refusal: PromotionRefusal) -> 
                 f"{summary.suite.version[:12]}), so its Golden dataset or Scorers differ. Gate the Suite again "
                 "and promote that Run."
             )
+        case PromotionRefusal.OTHER_VARIANT:
+            run, declared = summary.candidate.variant, summary.variant
+            why = (
+                f"the Run evaluated another Variant than the one variant.yaml declares ({run.provider} {run.model} "
+                f"{run.fingerprint[:12]}, not {declared.provider} {declared.model} {declared.fingerprint[:12]}), "
+                "and the Baseline describes the declared one. Declare that Variant first, or gate the declared one "
+                "and promote that Run."
+            )
         case PromotionRefusal.CRITICAL:
             why = "the gate blocked the Run (Gate status critical), and Promotion never bypasses the gate."
     return f"Promotion refused: {why} {summary.baseline_file} is unchanged."

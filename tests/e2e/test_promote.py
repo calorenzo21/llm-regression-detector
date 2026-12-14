@@ -54,6 +54,17 @@ def test_a_critical_run_is_refused_and_the_baseline_is_left_alone(email_triage, 
     assert email_triage.baseline_file.read_text() == baseline
 
 
+def test_a_run_of_a_variant_the_suite_does_not_declare_is_refused(email_triage, ollama, gate, run_cli):
+    classify(email_triage, ollama)
+    gate("--variant", str(email_triage.variant("experiment.yaml", model="model-b")))
+
+    result = run_cli("promote", "email-triage", "--run", RUN_FILE)
+
+    assert result.exit_code == 1
+    assert "Promotion refused: the Run evaluated another Variant than the one variant.yaml declares" in result.stdout
+    assert not email_triage.baseline_file.exists()
+
+
 def test_a_run_file_that_does_not_exist_is_a_usage_error(email_triage, run_cli):
     result = run_cli("promote", "email-triage", "--run", "reports/nowhere.json")
 

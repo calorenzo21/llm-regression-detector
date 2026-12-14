@@ -45,8 +45,8 @@ migrar y nombran `db upgrade` (`gate --no-history` no la toca). Los tests de Pos
 testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
 exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
 Códigos de salida de `gate`: `0` ok/warning · `1` crítico (bloquea merge) · `2` error de uso · `3` Promotion
-requerida · `4` error de infraestructura. `promote`: `0` promovido · `1` rechazado (Run crítico o de otra
-versión de la Suite) · `2` error de uso · `4` error inesperado.
+requerida · `4` error de infraestructura. `promote`: `0` promovido · `1` rechazado (Run crítico, de otra
+versión de la Suite o de otra Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado.
 
 ## Cómo cambiar el Baseline (Promotion)
 
@@ -55,8 +55,10 @@ escribe `promote`:
 
 1. `gate email-triage` evalúa la Variant de `variant.yaml` y escribe su JSON en `reports/email-triage.json`.
 2. `promote email-triage --run reports/email-triage.json` convierte ese Candidate run en el Baseline.
-   Rechaza un Run crítico (la Promotion no se salta el gate) y uno stale, cuya Suite version
-   ya no es la actual (cambió el Golden dataset o los Scorers desde que corrió): hay que volver a gatear.
+   Rechaza un Run crítico (la Promotion no se salta el gate); uno stale, cuya Suite version
+   ya no es la actual (cambió el Golden dataset o los Scorers desde que corrió): hay que volver a gatear;
+   y uno de otra Variant que la declarada en `variant.yaml` (por ejemplo, de `gate --variant`), para que
+   el Baseline describa siempre la Variant que shipea main.
 3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
 
 ## Cómo añadir casos al golden dataset
