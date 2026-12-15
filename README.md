@@ -13,7 +13,7 @@ aprobado ese deploy. Este no.
 ```
 suites/<suite>/variant.yaml ┐
 suites/<suite>/prompts      ├─> gate ──> Candidate run ──┐
-suites/<suite>/*.jsonl      ┘   (40 casos, temp=0)       ├─> diff ──> Gate status ──> reportes HTML + JSON
+suites/<suite>/*.jsonl      ┘   (40 casos x 3 repeats)   ├─> diff ──> Gate status ──> reportes HTML + JSON
                                                          │            (ok/warn/critical) + exit code (gate de CI)
                        suites/<suite>/baseline.json ─────┘
                                      ▲
@@ -64,6 +64,9 @@ escribe `promote`:
    el Baseline describa siempre la Variant que shipea main.
 3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
 
+`baseline.json` lleva la versión de su schema. Un Baseline de otro schema (por ejemplo, uno promovido
+antes de los repeats) no se compara: `gate` sale con `3` hasta que se promueve un Run nuevo.
+
 ## Cómo añadir casos al golden dataset
 
 1. Añade una línea a `suites/email-triage/golden_dataset.jsonl` (un JSON por línea, campos de `DatasetCase`).
@@ -74,6 +77,20 @@ escribe `promote`:
 4. El dataset forma parte de la **Suite version** (hash de contenido). Tras cambiarlo, el
    Baseline deja de ser comparable (no se puede diffear contra otro examen): `gate` sale con
    `3` hasta que se promueve un Run nuevo (ver Promotion arriba).
+
+## Repeats y Flaky cases
+
+Los modelos alojados no son deterministas ni con `temperature=0`: una sola ejecución puede voltear un caso
+sin que nada haya cambiado. Por eso cada Run, Baselines incluidos, ejecuta cada caso varias veces (ADR-0003).
+Cada repeat es un voto; la categoría del caso es la que vota la mayoría, y un caso sin mayoría falla.
+
+Un caso cuyos repeats no coinciden es un **Flaky case**. El texto, el JSON, el HTML y el comentario del PR
+lo listan con sus votos en el Baseline y en el Candidate run, para que la inestabilidad se vea en vez de
+promediarse. Una regresión en un Flaky case puede subir el Gate status a WARNING, nunca a CRITICAL (ver umbrales).
+
+`repeats` va en el `suite.yaml` (default 3) y no cambia la Suite version: cambiarlo no pide Promotion.
+Los casos corren en paralelo, con como mucho `LLM__CONCURRENCY` llamadas en vuelo (default 8), contando
+cada repeat; el orden de los casos en los reportes es siempre el del Golden dataset.
 
 ## Cómo ajustar los umbrales
 
@@ -93,9 +110,13 @@ Además: **cualquier** regresión individual marca al menos WARNING (churn), aun
 neto sea positivo. Con 40 casos, 1 caso = 2.5 pts — el tamaño del dataset define la
 resolución de la métrica.
 
+Las regresiones en Flaky cases nunca bloquean: si una caída global o un Category collapse pasa su
+umbral crítico solo por ellas, la señal mantiene su valor y su umbral pero marca WARNING, y lo dice.
+
 ## Latencia, tokens y coste (Footprint)
 
-Cada Run guarda la latencia y los tokens de cada llamada. `gate` muestra su **Footprint** (latencia
+Cada Run guarda la latencia y los tokens de cada llamada, y cada repeat de un caso es una llamada.
+`gate` muestra su **Footprint** (latencia
 p50/p95, tokens totales y coste estimado) en texto, JSON y HTML, con su delta contra el del Baseline.
 El Footprint **nunca cambia el Gate status**: informa, no bloquea.
 
@@ -110,9 +131,7 @@ price:                      # Claude Haiku 5.5, prompts de hasta 100K tokens
 
 `variant.ollama.yaml` declara precio 0: Ollama local no cobra por token.
 
-Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavailable`. Lo mismo pasa con
-cualquier cifra de un Baseline promovido antes de que existiera el Footprint: el gate la muestra
-`unavailable` en vez de fallar, hasta la siguiente Promotion.
+Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavailable`.
 
 ## Decisiones de arquitectura (con su porqué)
 
@@ -124,9 +143,9 @@ cualquier cifra de un Baseline promovido antes de que existiera el Footprint: el
   Postgres).** Lo escrito a mano se revisa en PRs y quiere diffs limpios; lo generado
   se consulta y compara. El esquema evoluciona con migraciones de Alembic.
   El accuracy nunca se almacena: se deriva de los resultados (una sola fuente de verdad).
-- **`temperature=0` + verificación de reproducibilidad.** Tres runs idénticos → suelo de
-  ruido cero en local; cualquier delta es señal. (Las APIs cloud no garantizan esto:
-  ahí habría que medir la varianza antes de fijar umbrales.)
+- **Cada caso se repite y vota (ADR-0003).** Con Ollama local y `temperature=0`, tres runs
+  idénticos daban ruido cero; las APIs alojadas no lo garantizan, y un gate que bloquea por ruido
+  acaba saltándose. El voto mayoritario absorbe el ruido, y los Flaky cases avisan sin bloquear.
 - **Runner puro / persistencia aparte.** Un run se guarda completo en una transacción o
   no se guarda (una sesión por operación): sin runs a medias que envenenen el diff. Testeable sin BD.
 - **Una sola interfaz para el LLM (`LLMClient` en `clients/llm/`).** Clasificador y judge

@@ -5,11 +5,11 @@ Gates every prompt or model change to an LLM feature by scoring it against a gol
 ## Suites and scoring
 
 **Suite**:
-A feature under test, packaged as its **Golden dataset**, its **Scorers** and its gate thresholds. The **Variant** is not part of it: it varies per **Run**.
+A feature under test, packaged as its **Golden dataset**, its **Scorers**, how many times a **Run** repeats each case, and its gate thresholds. The **Variant** is not part of it: it varies per **Run**.
 _Avoid_: test suite, benchmark, eval set
 
 **Suite version**:
-The identity of a **Suite**'s **Golden dataset** and **Scorers**. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold does not change it.
+The identity of a **Suite**'s **Golden dataset** and **Scorers**. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold or the repeats does not change it.
 
 **Golden dataset**:
 The labeled cases a **Suite** scores every **Run** against.
@@ -38,8 +38,12 @@ _Avoid_: rate, pricing
 ## Runs and gating
 
 **Run**:
-One evaluation of a **Variant** against a **Suite**, with one result per case.
+One evaluation of a **Variant** against a **Suite**, with one result per case, which its **Votes** decide.
 _Avoid_: eval, execution
+
+**Vote**:
+What one repeat of a case in a **Run** returned: a category, or none, which votes against the case. A case predicts the category most of its Votes chose; a case with no majority fails.
+_Avoid_: attempt, sample, try
 
 **Baseline**:
 The approved **Run** that every **Candidate run** is gated against. It changes only through **Promotion**.
@@ -84,7 +88,7 @@ A gate rule that a comparison triggered, with the value that triggered it: an ov
 _Avoid_: reason, trigger
 
 **Flaky case**:
-A case whose repeats within one **Run** disagree. Unlike **Churn**, it happens inside a single Run.
+A case whose repeats within one **Run** disagree. Unlike **Churn**, it happens inside a single Run. A **Regression** on a Flaky case in either Run can raise the **Gate status** to warning, never to critical.
 _Avoid_: unstable case, noisy case
 
 **Run history**:
