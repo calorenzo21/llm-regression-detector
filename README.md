@@ -13,7 +13,7 @@ aprobado ese deploy. Este no.
 ```
 suites/<suite>/variant.yaml ┐
 suites/<suite>/prompts      ├─> gate ──> Candidate run ──┐
-suites/<suite>/*.jsonl      ┘   (40 casos x 3 repeats)   ├─> diff ──> Gate status ──> reportes HTML + JSON
+suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> Gate status ──> reportes HTML + JSON
                                                          │            (ok/warn/critical) + exit code (gate de CI)
                        suites/<suite>/baseline.json ─────┘
                                      ▲
@@ -87,6 +87,8 @@ lo listan con sus votos en el Baseline y en el Candidate run, para que la inesta
 promediarse. Una regresión en un Flaky case puede subir el Gate status a WARNING, nunca a CRITICAL (ver umbrales).
 
 `repeats` va en el `suite.yaml` (default 3) y no cambia la Suite version: cambiarlo no pide Promotion.
+email-triage declara 1: su Variant de Ollama a `temperature=0` responde siempre igual, y en el CPU del runner de
+CI cada repeat suma ~20 min. Una Variant no determinista, como una de un API alojada, necesita 3.
 Los casos corren en paralelo, con como mucho `LLM__CONCURRENCY` llamadas en vuelo (default 8), contando
 cada repeat; el orden de los casos en los reportes es siempre el del Golden dataset.
 

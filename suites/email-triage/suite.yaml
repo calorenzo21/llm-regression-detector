@@ -8,7 +8,10 @@ name: email-triage
 
 # How many times a Run executes each case. The case's category is the one most
 # repeats vote for; a case whose repeats disagree is a Flaky case (ADR-0003).
-repeats: 3
+# One: at temperature 0 the Ollama Variant answers the same every time, so more
+# repeats would only multiply CI's time. A Variant that isn't deterministic,
+# such as one on a hosted API, needs 3.
+repeats: 1
 
 # The labels the classifier chooses from, in the order the reports list them
 categories: [billing, technical, account, general]
