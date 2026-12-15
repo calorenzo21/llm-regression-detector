@@ -151,3 +151,59 @@ def test_thresholds_decide_how_far_a_drop_goes(factory):
 
     assert decision.status is GateStatus.WARNING
     assert decision.signals[0] == TriggeredSignal(signal=Signal.OVERALL_DROP, status=GateStatus.WARNING, value=20, threshold=10)
+
+
+# --- Flaky cases (ADR-0003): their Regressions warn, and never block ---------
+
+
+def test_a_candidate_run_critical_only_through_flaky_cases_resolves_to_warning(factory):
+    # general's 2 cases and 8 in billing; g1 fails by a majority of repeats that disagree
+    outcomes = {"g1": (G, G), "g2": (G, G)} | {f"b{i}": (B, B) for i in range(8)}
+    candidate = factory(outcomes | {"g1": (G, (B, G, B))})
+
+    decision = decide(_diff(factory(outcomes), candidate), THRESHOLDS)
+
+    # 10 pts overall and 50 in general would block, but only the Flaky case took them past their thresholds
+    assert decision.status is GateStatus.WARNING
+    assert decision.signals == (
+        TriggeredSignal(signal=Signal.OVERALL_DROP, status=GateStatus.WARNING, value=10, threshold=8, flaky=True),
+        TriggeredSignal(
+            signal=Signal.CATEGORY_COLLAPSE, status=GateStatus.WARNING, value=50, threshold=25, category=G, flaky=True
+        ),
+        _regressions(1),
+    )
+
+
+def test_a_case_flaky_in_the_baseline_makes_its_regression_flaky(factory):
+    baseline = factory({f"c{i}": (B, B) for i in range(9)} | {"c9": (B, (B, A, B))})
+    candidate = factory({f"c{i}": (B, B) for i in range(9)} | {"c9": (B, (A, A, A))})
+
+    decision = decide(_diff(baseline, candidate), THRESHOLDS)
+
+    assert decision.status is GateStatus.WARNING
+    assert decision.signals[0] == TriggeredSignal(
+        signal=Signal.OVERALL_DROP, status=GateStatus.WARNING, value=10, threshold=8, flaky=True
+    )
+
+
+def test_steady_regressions_past_a_threshold_still_block_beside_flaky_ones(factory):
+    outcomes = _ten_passing_cases()
+    # c0 fails on every repeat, c1 on a majority of repeats that disagree: 20 pts, 10 of them steady
+    candidate = factory(outcomes | {"c0": (B, (A, A, A)), "c1": (B, (A, B, A))})
+
+    decision = decide(_diff(factory(outcomes), candidate), THRESHOLDS)
+
+    assert decision.status is GateStatus.CRITICAL
+    assert decision.signals == (
+        TriggeredSignal(signal=Signal.OVERALL_DROP, status=GateStatus.CRITICAL, value=20, threshold=8),
+        _regressions(2),
+    )
+
+
+def test_a_flaky_case_that_still_passes_raises_no_signal(factory):
+    outcomes = _ten_passing_cases()
+
+    decision = decide(_diff(factory(outcomes), factory(outcomes | {"c0": (B, (B, A, B))})), THRESHOLDS)
+
+    assert decision.status is GateStatus.OK
+    assert decision.signals == ()

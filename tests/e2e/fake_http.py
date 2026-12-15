@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from itertools import cycle, repeat
 from typing import Any
 
 import httpx2
@@ -40,38 +42,49 @@ class FakeOllama:
     """An Ollama server that answers only the chats a test scripted.
 
     A chat is told apart by the output schema it requests: the classifier asks
-    for a category, the Judge for a score.
+    for a category, the Judge for a score. An email's classification is the
+    same on every repeat, unless a test scripts its answers in turn.
     """
 
     def __init__(self) -> None:
         self.chats: list[dict[str, Any]] = []
-        self._classifications: dict[str, _Reply] = {}
+        # The most chats it was ever answering at once
+        self.most_in_flight = 0
+        self._in_flight = 0
+        self._classifications: dict[str, Iterator[_Reply]] = {}
         self._verdicts: dict[str, _Reply] = {}
 
     def classifies(self, email: str, category: str, summary: str = "A one-line summary.", after_seconds: float = 0) -> None:
-        self._classifications[email] = _Reply(
-            content=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds
+        self._classifications[email] = repeat(
+            _Reply(content=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds)
         )
+
+    def classifies_in_turn(self, email: str, categories: Sequence[str]) -> None:
+        """Classify `email` as each of `categories` in turn, starting over after the last, each with its own summary."""
+        replies = [
+            _Reply(content=json.dumps({"category": category, "summary": f"Summarised as {category}."})) for category in categories
+        ]
+        self._classifications[email] = cycle(replies)
 
     def answers_classification(self, email: str, content: str) -> None:
         """Answer the classification of `email` with raw content, valid or not."""
-        self._classifications[email] = _Reply(content=content)
+        self._classifications[email] = repeat(_Reply(content=content))
 
     def fails_classification(self, email: str, error: httpx2.HTTPError) -> None:
         """Raise `error` in the transport, as a dropped connection or a timeout would."""
-        self._classifications[email] = _Reply(error=error)
+        self._classifications[email] = repeat(_Reply(error=error))
 
     def crashes_classification(self, email: str) -> None:
         """Raise an error no client expects, as a bug below the client would."""
-        self._classifications[email] = _Reply(error=RuntimeError("The transport broke."))
+        self._classifications[email] = repeat(_Reply(error=RuntimeError("The transport broke.")))
 
     def refuses_classification(self, email: str, status: int, error: str) -> None:
         """Answer with an HTTP error, as Ollama does for a model that isn't pulled."""
-        self._classifications[email] = _Reply(content=error, status=status)
+        self._classifications[email] = repeat(_Reply(content=error, status=status))
 
     def answers_classification_as_a_proxy(self, email: str, status: int, body: str) -> None:
         """Answer the classification of `email` with `body` alone, not Ollama's JSON, as a proxy in front of it might."""
-        self._classifications[email] = _Reply(status=status, proxy_body=body)
+        self._classifications[email] = repeat(_Reply(status=status, proxy_body=body))
 
     def judges(self, summary: str, score: int, after_seconds: float = 0) -> None:
         """Grade every Judge chat about `summary` with `score`."""
@@ -89,7 +102,8 @@ class FakeOllama:
         requested = chat.get("format", {}).get("properties", {})
 
         if "category" in requested:
-            reply = self._classifications.get(last_message)
+            replies = self._classifications.get(last_message)
+            reply = next(replies) if replies is not None else None
         elif "score" in requested:
             reply = next((r for summary, r in self._verdicts.items() if summary in last_message), None)
         else:
@@ -97,7 +111,12 @@ class FakeOllama:
 
         if reply is None:
             pytest.fail(f"Unscripted Ollama chat for schema {sorted(requested)}: {last_message[:80]!r}")
-        await asyncio.sleep(reply.delay_seconds)
+        self._in_flight += 1
+        self.most_in_flight = max(self.most_in_flight, self._in_flight)
+        try:
+            await asyncio.sleep(reply.delay_seconds)
+        finally:
+            self._in_flight -= 1
         if reply.error is not None:
             raise reply.error
         if reply.proxy_body is not None:

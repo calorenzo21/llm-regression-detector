@@ -205,11 +205,23 @@ def test_a_baseline_of_an_outdated_schema_requires_promotion(email_triage, ollam
     assert "has a schema this version of the gate doesn't read" in result.stdout
 
 
+def test_a_baseline_from_before_repeats_requires_promotion_and_is_not_compared(email_triage, ollama, gate):
+    email_triage.baseline_from_before_repeats()
+    classify(email_triage, ollama, as_category="general")
+
+    result = gate()
+
+    assert result.exit_code == 3
+    assert "suites/email-triage/baseline.json has a schema this version of the gate doesn't read" in result.stdout
+    assert "Gate status" not in result.stdout
+
+
 # --- 4: infrastructure error -------------------------------------------------
 
 
 def test_an_unreachable_provider_is_an_infrastructure_error(email_triage, ollama, gate):
     email_triage.baseline()
+    classify(email_triage, ollama)
     ollama.fails_classification(email_triage.cases[0].email, httpx2.ConnectError("Connection refused"))
 
     result = gate()
@@ -329,8 +341,16 @@ def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
         "value": 75.0,
         "threshold": 8.0,
         "category": None,
+        "flaky": False,
     }
-    regressions = {"signal": "regressions", "status": "warning", "value": 6.0, "threshold": None, "category": None}
+    regressions = {
+        "signal": "regressions",
+        "status": "warning",
+        "value": 6.0,
+        "threshold": None,
+        "category": None,
+        "flaky": False,
+    }
     assert regressions in document["signals"]
     assert document["comparison"]["categories"]["billing"] == {
         "cases": 2,
@@ -338,7 +358,7 @@ def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
         "candidate_accuracy": 0.0,
         "delta": -1.0,
     }
-    flipped = {"case_id": "billing-001", "expected": "billing", "baseline": "billing", "candidate": "general"}
+    flipped = {"case_id": "billing-001", "expected": "billing", "baseline": "billing", "candidate": "general", "flaky": False}
     assert flipped in document["comparison"]["regressions"]
     assert document["candidate"]["suite"]["name"] == "email-triage"
     assert document["candidate"]["categories"]["billing"] == {"cases": 2, "accuracy": 0.0}
@@ -361,9 +381,10 @@ def test_without_a_baseline_the_json_has_no_status_and_names_the_promotion(email
 # --- the Footprint -----------------------------------------------------------
 
 # USD per million input and output tokens. Each fake Ollama call takes 250 ms,
-# 120 input and 30 output tokens, so it costs $0.027 and the 8 cases $0.216.
+# 120 input and 30 output tokens, so it costs $0.027, and the 8 cases, 3 repeats each,
+# take 24 calls: 3,600 tokens for $0.648.
 PRICE = (100, 500)
-# Each Baseline call: 200 ms, and 100 input and 20 output tokens for $0.02, so $0.16 the 8 cases
+# Each Baseline call: 200 ms, and 100 input and 20 output tokens for $0.02: 2,880 tokens for $0.48 the 24 calls
 BASELINE_CALL = CallStats(latency_ms=200, input_tokens=100, output_tokens=20)
 
 
@@ -378,12 +399,14 @@ def test_the_footprint_is_reported_against_the_baselines(email_triage, ollama, g
     assert _table_row(result.stdout, "Footprint", "Baseline", "Candidate", "Delta")
     assert _table_row(result.stdout, "Latency p50", "200 ms", "250 ms", "+50 ms")
     assert _table_row(result.stdout, "Latency p95", "200 ms", "250 ms", "+50 ms")
-    assert _table_row(result.stdout, "Tokens", "960", "1,200", "+240")
-    assert _table_row(result.stdout, "Estimated cost", "$0.1600", "$0.2160", "+$0.0560")
+    assert _table_row(result.stdout, "Tokens", "2,880", "3,600", "+720")
+    assert _table_row(result.stdout, "Estimated cost", "$0.4800", "$0.6480", "+$0.1680")
 
 
-def test_a_baseline_without_a_footprint_shows_its_figures_as_unavailable_and_still_gates(email_triage, ollama, gate, tmp_path):
-    email_triage.baseline_from_before_footprints()
+def test_a_baseline_whose_calls_measured_nothing_shows_its_figures_as_unavailable_and_still_gates(
+    email_triage, ollama, gate, tmp_path
+):
+    email_triage.baseline()
     email_triage.priced(PRICE)
     classify(email_triage, ollama)
 
@@ -393,8 +416,8 @@ def test_a_baseline_without_a_footprint_shows_its_figures_as_unavailable_and_sti
     assert result.exit_code == 0
     assert "Gate status: OK" in result.stdout
     assert _table_row(result.stdout, "Latency p50", "unavailable", "250 ms", "unavailable")
-    assert _table_row(result.stdout, "Estimated cost", "unavailable", "$0.2160", "unavailable")
-    assert report["comparison"]["footprint"]["total_tokens"] == {"baseline": None, "candidate": 1200, "delta": None}
+    assert _table_row(result.stdout, "Estimated cost", "unavailable", "$0.6480", "unavailable")
+    assert report["comparison"]["footprint"]["total_tokens"] == {"baseline": None, "candidate": 3600, "delta": None}
 
 
 def test_the_json_reports_both_footprints_and_their_deltas(email_triage, ollama, gate):
@@ -407,12 +430,12 @@ def test_the_json_reports_both_footprints_and_their_deltas(email_triage, ollama,
     assert document["candidate"]["footprint"] == {
         "latency_p50_ms": 250.0,
         "latency_p95_ms": 250.0,
-        "total_tokens": 1200,
-        "estimated_cost_usd": pytest.approx(0.216),
+        "total_tokens": 3600,
+        "estimated_cost_usd": pytest.approx(0.648),
     }
-    assert document["baseline"]["footprint"]["estimated_cost_usd"] == pytest.approx(0.16)
+    assert document["baseline"]["footprint"]["estimated_cost_usd"] == pytest.approx(0.48)
     assert document["comparison"]["footprint"]["latency_p50_ms"] == {"baseline": 200.0, "candidate": 250.0, "delta": 50.0}
-    assert document["comparison"]["footprint"]["total_tokens"] == {"baseline": 960, "candidate": 1200, "delta": 240}
+    assert document["comparison"]["footprint"]["total_tokens"] == {"baseline": 2880, "candidate": 3600, "delta": 720}
 
 
 def test_the_html_report_shows_the_footprint_against_the_baselines(email_triage, ollama, gate, tmp_path):
@@ -427,10 +450,10 @@ def test_the_html_report_shows_the_footprint_against_the_baselines(email_triage,
     assert (
         "<tr><td>Latency p95</td><td>200 ms</td><td>250 ms</td><td style='color:#cf222e;font-weight:600'>+50 ms</td></tr>" in html
     )
-    assert "<tr><td>Tokens</td><td>960</td><td>1,200</td><td style='color:#cf222e;font-weight:600'>+240</td></tr>" in html
+    assert "<tr><td>Tokens</td><td>2,880</td><td>3,600</td><td style='color:#cf222e;font-weight:600'>+720</td></tr>" in html
     assert (
-        "<tr><td>Estimated cost</td><td>$0.1600</td><td>$0.2160</td>"
-        "<td style='color:#cf222e;font-weight:600'>+$0.0560</td></tr>" in html
+        "<tr><td>Estimated cost</td><td>$0.4800</td><td>$0.6480</td>"
+        "<td style='color:#cf222e;font-weight:600'>+$0.1680</td></tr>" in html
     )
 
 
@@ -443,5 +466,5 @@ def test_without_a_baseline_the_candidate_runs_footprint_is_reported(email_triag
     assert result.exit_code == 3
     assert _table_row(result.stdout, "Footprint", "Candidate")
     assert _table_row(result.stdout, "Latency p95", "250 ms")
-    assert _table_row(result.stdout, "Tokens", "1,200")
-    assert _table_row(result.stdout, "Estimated cost", "$0.2160")
+    assert _table_row(result.stdout, "Tokens", "3,600")
+    assert _table_row(result.stdout, "Estimated cost", "$0.6480")

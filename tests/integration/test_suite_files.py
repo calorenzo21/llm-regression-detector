@@ -75,6 +75,16 @@ def test_thresholds_default_to_3_8_and_25_points(suite_dir):
     assert load_suite(suite_dir).thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
 
 
+def test_a_suite_reads_how_many_times_each_case_repeats(suite_dir):
+    (suite_dir / "suite.yaml").write_text(SUITE_YAML + "repeats: 5\n")
+
+    assert load_suite(suite_dir).repeats == 5
+
+
+def test_each_case_repeats_3_times_by_default(suite_dir):
+    assert load_suite(suite_dir).repeats == 3
+
+
 def test_a_variant_loads_its_prompt_from_a_path_relative_to_itself(suite_dir):
     variant = load_variant(suite_dir / "variant.yaml")
 
@@ -102,7 +112,8 @@ def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared
     [
         ("suite.yaml", "name: [triage", "suite.yaml is not valid YAML"),
         ("suite.yaml", SUITE_YAML.replace("warning: 2", "warning: 200"), "thresholds.warning"),
-        ("suite.yaml", SUITE_YAML + "repeats: 3\n", "repeats"),
+        ("suite.yaml", SUITE_YAML + "retries: 3\n", "retries"),
+        ("suite.yaml", SUITE_YAML + "repeats: 0\n", "repeats"),
         ("suite.yaml", SUITE_YAML.replace("[billing, technical]", "[billing, refunds]"), "categories"),
         ("suite.yaml", SUITE_YAML.replace("exact-match", "fuzzy"), "scorers.category"),
         ("suite.yaml", SUITE_YAML.replace("name: triage", "name: email-triage"), "names the Suite email-triage"),
@@ -115,6 +126,7 @@ def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared
         "invalid YAML",
         "threshold out of range",
         "unknown key",
+        "no repeats",
         "unknown category",
         "unknown Scorer",
         "name of another directory",

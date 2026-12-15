@@ -16,7 +16,7 @@ from sqlalchemy import Connection, inspect, text
 from regression_detector.db import migrations
 from regression_detector.db.engine import make_engine
 from regression_detector.db.tables import Base
-from regression_detector.domain.models import CaseResult, Category, Difficulty, Run
+from regression_detector.domain.models import CaseResult, Category, Difficulty, Run, Vote
 from regression_detector.exceptions import RunHistoryError, RunHistoryNotMigratedError
 from regression_detector.repositories.run_history import RunHistory
 
@@ -77,17 +77,19 @@ def _connection(url: str) -> Iterator[Connection]:
         engine.dispose()
 
 
-def test_deleting_a_run_deletes_its_case_results(database_url, factory):
-    run = factory({"c1": (Category.BILLING, Category.BILLING), "c2": (Category.GENERAL, Category.BILLING)})
+def test_deleting_a_run_deletes_its_case_results_and_their_votes(database_url, factory):
+    B, G = Category.BILLING, Category.GENERAL
+    run = factory({"c1": (B, (B, G, B)), "c2": (G, B)})
     with RunHistory(database_url) as history:
         history.upgrade()
         history.save(run)
 
     with _connection(database_url) as connection:
         connection.execute(text("DELETE FROM runs WHERE id = :id"), {"id": str(run.id)})
-        orphans = connection.execute(text("SELECT COUNT(*) FROM case_results")).scalar_one()
+        case_results = connection.execute(text("SELECT COUNT(*) FROM case_results")).scalar_one()
+        votes = connection.execute(text("SELECT COUNT(*) FROM case_votes")).scalar_one()
 
-    assert orphans == 0
+    assert (case_results, votes) == (0, 0)
 
 
 def test_the_migrations_create_the_tables_the_orm_declares(database_url):
@@ -164,14 +166,10 @@ def test_upgrade_adopts_a_history_created_before_migrations_and_keeps_its_runs(t
                 case_id="billing-001",
                 run_id=run_id,
                 expected_category=Category.BILLING,
-                predicted_category=Category.TECHNICAL,
                 expected_summary="Expected.",
                 predicted_summary="Predicted.",
-                success=False,
                 difficulty=Difficulty.HARD,
-                latency_ms=812.5,
-                input_tokens=300,
-                output_tokens=40,
+                votes=(Vote(category=Category.TECHNICAL, latency_ms=812.5, input_tokens=300, output_tokens=40),),
                 summary_score=3,
             )
         ],
@@ -214,14 +212,10 @@ def test_upgrade_keeps_the_runs_stored_before_the_dataset_hash_rename(database_u
                 case_id="account-001",
                 run_id=run_id,
                 expected_category=Category.ACCOUNT,
-                predicted_category=Category.ACCOUNT,
                 expected_summary="Expected.",
                 predicted_summary="Predicted.",
-                success=True,
                 difficulty=Difficulty.EASY,
-                latency_ms=90.0,
-                input_tokens=10,
-                output_tokens=5,
+                votes=(Vote(category=Category.ACCOUNT, latency_ms=90.0, input_tokens=10, output_tokens=5),),
                 summary_score=4,
             )
         ],
@@ -289,7 +283,41 @@ def test_upgrade_keeps_the_runs_stored_before_runs_had_a_price(database_url):
     assert stored is not None
     assert (stored.id, stored.suite, stored.provider) == (run_id, "email-triage", "ollama")
     assert stored.price is None
-    assert (stored.result_cases[0].latency_ms, stored.result_cases[0].input_tokens) == (90.0, 10)
+    assert (stored.result_cases[0].votes[0].latency_ms, stored.result_cases[0].votes[0].input_tokens) == (90.0, 10)
+
+
+def test_upgrade_gives_each_case_stored_before_repeats_its_one_execution_as_its_vote(database_url):
+    _migrated_to(database_url, "0004")
+    run_id = uuid.uuid4()
+    with _connection(database_url) as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (id, timestamp, model, prompt_version, prompt_hash, dataset_hash) "
+                "VALUES (:id, '2026-03-01T09:30:00+00:00', 'claude-haiku-5-5', 1, 'prompt-hash', 'dataset-hash')"
+            ),
+            {"id": str(run_id)},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO case_results VALUES "
+                "(:run_id, 'account-001', 'account', 'account', 'Expected.', 'Predicted.', :passed, 'easy', 90.0, 10, 5, NULL), "
+                "(:run_id, 'billing-001', 'billing', 'general', 'Expected.', 'Predicted.', :failed, 'hard', 120.0, 12, 6, NULL)"
+            ),
+            {"run_id": str(run_id), "passed": True, "failed": False},
+        )
+
+    with RunHistory(database_url) as history:
+        history.upgrade()
+        stored = history.latest_run()
+        [summary] = history.summaries(limit=1)
+
+    assert stored is not None
+    assert [case.votes for case in stored.result_cases] == [
+        (Vote(category=Category.ACCOUNT, latency_ms=90.0, input_tokens=10, output_tokens=5),),
+        (Vote(category=Category.GENERAL, latency_ms=120.0, input_tokens=12, output_tokens=6),),
+    ]
+    assert [(case.success, case.flaky) for case in stored.result_cases] == [(True, False), (False, False)]
+    assert (summary.accuracy, summary.avg_latency_ms) == (0.5, 105.0)
 
 
 def test_upgrading_an_upgraded_history_changes_nothing(database_url, factory):

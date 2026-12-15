@@ -61,12 +61,34 @@ def _case_rows(flipped: list[CaseDiff], emails: dict[str, str], candidate_summar
             f"<tr><td><code>{escape(case.candidate.case_id)}</code></td>"
             f"<td class='email'>{email}</td>"
             f"<td>{case.candidate.expected_category}</td>"
-            f"<td>{case.baseline.predicted_category}</td>"
-            f"<td>{case.candidate.predicted_category}</td>"
+            f"<td>{_prediction(case.baseline)}</td>"
+            f"<td>{_prediction(case.candidate)}</td>"
             f"<td class='email'>{_summary(case.baseline)}</td>"
             f"<td class='email'>{escape(candidate_summaries.get(case.candidate.case_id, '—')[:140])}</td></tr>"
         )
     return "\n".join(rows) or "<tr><td colspan='7'>(none)</td></tr>"
+
+
+def _flaky_rows(flaky: list[CaseDiff], emails: dict[str, str]) -> str:
+    """A row per Flaky case, with its email and every vote in both Runs."""
+    rows = [
+        f"<tr><td><code>{escape(case.candidate.case_id)}</code></td>"
+        f"<td class='email'>{escape(emails.get(case.candidate.case_id, '—')[:180])}</td>"
+        f"<td>{case.candidate.expected_category}</td>"
+        f"<td>{_votes(case.baseline)}</td><td>{_votes(case.candidate)}</td></tr>"
+        for case in flaky
+    ]
+    return "\n".join(rows) or "<tr><td colspan='5'>(none)</td></tr>"
+
+
+def _prediction(case: CaseOutcome) -> str:
+    """The category a case predicted, or that its repeats reached none."""
+    return case.predicted_category or "no majority"
+
+
+def _votes(case: CaseOutcome) -> str:
+    """Each repeat's vote, in the order the repeats ran."""
+    return ", ".join(vote.category or "invalid" for vote in case.votes)
 
 
 def _summary(case: CaseOutcome) -> str:
@@ -82,7 +104,8 @@ def render_gate_report(
     candidate_summaries: dict[str, str],
 ) -> str:
     """The report of a Suite's Candidate run against its Baseline: what each Run evaluated, the signals
-    behind the Gate status, the scorecard per category, both Footprints, and every case that flipped.
+    behind the Gate status, the scorecard per category, both Footprints, every case that flipped, and
+    every Flaky case.
 
     `emails` and `candidate_summaries` map case ids to the Golden dataset's emails and the Candidate
     run's summaries, which the records leave out.
@@ -129,6 +152,13 @@ def render_gate_report(
 <table>
   {_CASE_HEADER}
   {_case_rows(diff.improvements, emails, candidate_summaries)}
+</table>
+
+<h2>🟡 Flaky cases ({len(diff.flaky)})</h2>
+<p>Cases whose repeats disagreed in either Run. A Regression on one warns, but never blocks.</p>
+<table>
+  <tr><th>Case</th><th>Email</th><th>Expected</th><th>Baseline votes</th><th>Candidate votes</th></tr>
+  {_flaky_rows(diff.flaky, emails)}
 </table>
 
 {_footer()}"""

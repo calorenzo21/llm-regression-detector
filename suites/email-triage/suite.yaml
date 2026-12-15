@@ -3,8 +3,12 @@
 #
 # The Suite version hashes the Golden dataset and the Scorers, so changing
 # either makes the Baseline not comparable until a Promotion. The thresholds
-# are left out of it: tuning them keeps the Baseline.
+# and the repeats are left out of it: tuning them keeps the Baseline.
 name: email-triage
+
+# How many times a Run executes each case. The case's category is the one most
+# repeats vote for; a case whose repeats disagree is a Flaky case (ADR-0003).
+repeats: 3
 
 # The labels the classifier chooses from, in the order the reports list them
 categories: [billing, technical, account, general]

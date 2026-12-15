@@ -3,10 +3,13 @@
 import httpx2
 import pytest
 
+from .conftest import classify
+
 
 @pytest.fixture
-def gate_without_history(email_triage, run_cli):
-    """gate email-triage without Run history: only the first case is scripted, and its failure stops the Run."""
+def gate_without_history(email_triage, ollama, run_cli):
+    """gate email-triage without Run history, every case answered right: each test breaks the first, which stops the Run."""
+    classify(email_triage, ollama)
     return lambda: run_cli("gate", "email-triage", "--no-history")
 
 

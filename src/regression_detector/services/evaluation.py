@@ -1,5 +1,6 @@
-"""Evaluate a Variant: classify every case of the Golden dataset, and let the Judge grade each summary."""
+"""Evaluate a Variant: classify every case of the Golden dataset, repeat by repeat, and let the Judge grade each summary."""
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -7,7 +8,7 @@ from datetime import UTC, datetime
 from ..clients.llm import LLMClient, LLMResponse
 from ..domain.classifier import get_messages
 from ..domain.judge import verdict_messages
-from ..domain.models import CaseResult, ClassifierOutput, Dataset, JudgeVerdict, PromptConfig, Run
+from ..domain.models import CaseResult, ClassifierOutput, Dataset, DatasetCase, JudgeVerdict, PromptConfig, Run, Vote
 from ..exceptions import InvalidOutputError
 from .summaries import CaseProgress
 
@@ -35,50 +36,70 @@ async def evaluate_variant(
     prompt_config: PromptConfig,
     dataset: Dataset,
     llm: LLMClient,
+    *,
+    repeats: int,
+    concurrency: int,
     judge: LLMClient | None = None,
     on_case: Callable[[CaseProgress], None] | None = None,
 ) -> Run:
-    """Run the classifier over the whole Golden dataset and return the Run.
+    """Classify each case of the Golden dataset `repeats` times, each repeat a vote, and return the Run.
+
+    The cases run concurrently, with at most `concurrency` calls in flight;
+    a case's repeats run one after another. The Run lists the cases in the
+    Golden dataset's order, whatever order they finish in.
 
     The Run is built entirely in memory and storing it is the caller's
-    decision, so a Run exists complete or not at all. `on_case` is called
-    after each case is scored.
+    decision, so a Run exists complete or not at all: the first call that
+    fails cancels the others. `on_case` is called as each case is scored.
     """
     run_id = uuid.uuid4()
-    result_cases: list[CaseResult] = []
+    calls = asyncio.Semaphore(concurrency)
+    scored = 0
 
-    for i, c in enumerate(dataset.cases, start=1):
-        classified = await classify(llm, c.email, prompt_config)
-        resp, stats = classified.output, classified.stats
+    async def evaluate_case(case: DatasetCase) -> CaseResult:
+        nonlocal scored
+        responses: list[LLMResponse[ClassifierOutput]] = []
+        for _ in range(repeats):
+            async with calls:
+                responses.append(await classify(llm, case.email, prompt_config))
+        result = CaseResult(
+            case_id=case.id,
+            run_id=run_id,
+            expected_category=case.expected_category,
+            expected_summary=case.expected_summary,
+            predicted_summary=responses[0].output.summary,
+            difficulty=case.difficulty,
+            # CallStats names its figures as a vote records them
+            votes=tuple(Vote(category=response.output.category, **response.stats.model_dump()) for response in responses),
+        )
+        # The summary of the first repeat that returned the case's prediction, so the two agree
+        summary = next(
+            (response.output.summary for response in responses if response.output.category == result.predicted_category),
+            result.predicted_summary,
+        )
 
         summary_score = None
         if judge is not None:
-            verdict = await judge_summary(
-                judge,
-                email=c.email,
-                reference_summary=c.expected_summary,
-                predicted_summary=resp.summary,
-            )
+            async with calls:
+                verdict = await judge_summary(
+                    judge, email=case.email, reference_summary=case.expected_summary, predicted_summary=summary
+                )
             summary_score = verdict.score if verdict else None
 
-        result_cases.append(
-            CaseResult(
-                case_id=c.id,
-                run_id=run_id,
-                expected_category=c.expected_category,
-                predicted_category=resp.category,
-                expected_summary=c.expected_summary,
-                predicted_summary=resp.summary,
-                success=(resp.category == c.expected_category),
-                difficulty=c.difficulty,
-                latency_ms=stats.latency_ms,
-                input_tokens=stats.input_tokens,
-                output_tokens=stats.output_tokens,
-                summary_score=summary_score,
-            )
-        )
+        scored += 1
         if on_case is not None:
-            on_case(CaseProgress(index=i, total=len(dataset.cases), case_id=c.id, success=result_cases[-1].success))
+            on_case(CaseProgress(index=scored, total=len(dataset.cases), case_id=case.id, success=result.success))
+        return result.model_copy(update={"predicted_summary": summary, "summary_score": summary_score})
+
+    tasks = [asyncio.create_task(evaluate_case(case)) for case in dataset.cases]
+    try:
+        result_cases = await asyncio.gather(*tasks)
+    except BaseException:
+        # No call outlives the Run: the client closes once it returns
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
 
     return Run(
         id=run_id,

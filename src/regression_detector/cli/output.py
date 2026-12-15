@@ -19,6 +19,7 @@ from rich.text import Text
 from ..services import (
     BaselineComparison,
     CaseDiff,
+    CaseOutcome,
     CaseProgress,
     DriftCheck,
     Footprint,
@@ -90,6 +91,7 @@ class TextOutput:
             console.print()
             console.print(_footprint(candidate.footprint))
             console.print()
+            _candidate_flaky_cases(console, [case for case in candidate.cases if case.flaky])
         else:
             _suite_comparison(console, summary.baseline, result.comparison)
         if summary.promotion_required is not None:
@@ -224,6 +226,7 @@ def _suite_comparison(console: Console, baseline: RunRecord, comparison: Baselin
     console.print()
 
     _flipped_cases(console, diff.regressions, diff.improvements)
+    _flaky_cases(console, diff.flaky)
 
     if decision.signals:
         console.print("Signals", style="bold")
@@ -293,11 +296,50 @@ def _flipped_cases(console: Console, regressions: list[CaseDiff], improvements: 
             table.add_row(
                 case.candidate.case_id,
                 case.candidate.expected_category,
-                case.baseline.predicted_category,
-                case.candidate.predicted_category,
+                _prediction(case.baseline),
+                _prediction(case.candidate),
             )
         console.print(table)
     console.print()
+
+
+def _flaky_cases(console: Console, cases: list[CaseDiff]) -> None:
+    """Each case whose repeats disagree in either Run, with every vote in both: a row per Run keeps them narrow."""
+    if not cases:
+        console.print("Flaky cases: none")
+        console.print()
+        return
+    console.print(f"Flaky cases ({len(cases)})", style="bold")
+    table = _table(["Case", "Expected", "Run", "Votes"])
+    for case in cases:
+        table.add_row(case.candidate.case_id, case.candidate.expected_category, "Baseline", _votes(case.baseline))
+        table.add_row("", "", "Candidate", _votes(case.candidate))
+    console.print(table)
+    console.print()
+
+
+def _candidate_flaky_cases(console: Console, cases: list[CaseOutcome]) -> None:
+    """Each case whose repeats disagree in a Candidate run that has no Baseline to compare with, with every vote."""
+    if not cases:
+        console.print("Flaky cases: none")
+        console.print()
+        return
+    console.print(f"Flaky cases ({len(cases)})", style="bold")
+    table = _table(["Case", "Expected", "Votes"])
+    for case in cases:
+        table.add_row(case.case_id, case.expected_category, _votes(case))
+    console.print(table)
+    console.print()
+
+
+def _prediction(case: CaseOutcome) -> str:
+    """The category a case predicted, or that its repeats reached none."""
+    return case.predicted_category or "no majority"
+
+
+def _votes(case: CaseOutcome) -> str:
+    """Each repeat's vote, in the order the repeats ran."""
+    return ", ".join(vote.category or "invalid" for vote in case.votes)
 
 
 def _promotion_required(summary: SuiteGateSummary) -> str:
@@ -353,7 +395,7 @@ class _TextSuiteGateObserver:
     def evaluation_started(self, start: SuiteEvaluationStart) -> None:
         suite, variant = start.suite, start.variant
         self._console.print(
-            f"Gating Suite {suite.name} (version {suite.version[:12]}): {start.case_count} cases, "
+            f"Gating Suite {suite.name} (version {suite.version[:12]}): {start.case_count} cases, {start.repeats} repeats each, "
             f"Variant {variant.provider} {variant.model}, {variant.prompt_file} (fingerprint {variant.fingerprint[:12]})"
         )
         self._console.print()
@@ -366,7 +408,13 @@ class _LoggedSuiteGateObserver:
     """Follows a Suite's gate in the log alone, so stdout holds only the JSON."""
 
     def evaluation_started(self, start: SuiteEvaluationStart) -> None:
-        logger.info("Gating Suite %s: %d cases, Variant %s", start.suite.name, start.case_count, start.variant.fingerprint[:12])
+        logger.info(
+            "Gating Suite %s: %d cases, %d repeats each, Variant %s",
+            start.suite.name,
+            start.case_count,
+            start.repeats,
+            start.variant.fingerprint[:12],
+        )
 
     def case_evaluated(self, progress: CaseProgress) -> None:
         _log_case(progress)

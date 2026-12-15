@@ -43,9 +43,11 @@ class SuiteGateRequest:
 class SuiteGate:
     """Gates Candidate runs of a Suite's Variant against the Suite's Baseline file."""
 
-    def __init__(self, llm_for: Callable[[Variant], LLMClient]) -> None:
-        """`llm_for` builds the client of a Variant's provider, model and parameters."""
+    def __init__(self, llm_for: Callable[[Variant], LLMClient], concurrency: int) -> None:
+        """`llm_for` builds the client of a Variant's provider, model and parameters; a Run has at most
+        `concurrency` of its calls in flight."""
         self._llm_for = llm_for
+        self._concurrency = concurrency
 
     async def run(self, request: SuiteGateRequest, history: RunHistory | None, observer: SuiteGateObserver) -> SuiteGateSummary:
         """Evaluate, gate, write the reports, and store the Candidate run in `history` unless it is None.
@@ -81,10 +83,22 @@ class SuiteGate:
     async def _evaluate(self, suite: Suite, variant: Variant, directory: Path, observer: SuiteGateObserver) -> Run:
         """The Candidate run, with what it measured and evaluated, the Price it was estimated at, and the commit it ran on."""
         observer.evaluation_started(
-            SuiteEvaluationStart(SuiteRecord.of(suite), VariantRecord.of(variant), case_count=len(suite.golden_dataset.cases))
+            SuiteEvaluationStart(
+                SuiteRecord.of(suite),
+                VariantRecord.of(variant),
+                case_count=len(suite.golden_dataset.cases),
+                repeats=suite.repeats,
+            )
         )
         async with self._llm_for(variant) as llm:
-            run = await evaluate_variant(variant.prompt, suite.golden_dataset, llm, on_case=observer.case_evaluated)
+            run = await evaluate_variant(
+                variant.prompt,
+                suite.golden_dataset,
+                llm,
+                repeats=suite.repeats,
+                concurrency=self._concurrency,
+                on_case=observer.case_evaluated,
+            )
         return run.model_copy(
             update={
                 "suite": suite.name,

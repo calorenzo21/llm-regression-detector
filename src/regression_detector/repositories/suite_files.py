@@ -35,6 +35,8 @@ class _SuiteFile(BaseModel):
     categories: list[Category] = Field(min_length=1)
     scorers: Scorers
     thresholds: Thresholds = Field(default_factory=Thresholds)
+    # None leaves the Suite's default
+    repeats: int | None = None
 
 
 class _VariantFile(BaseModel):
@@ -71,6 +73,7 @@ def load_suite(directory: Path) -> Suite:
             "categories": tuple(declared.categories),
             "scorers": declared.scorers,
             "thresholds": declared.thresholds,
+            **({"repeats": declared.repeats} if declared.repeats is not None else {}),
             "golden_dataset": dataset,
         },
         path,

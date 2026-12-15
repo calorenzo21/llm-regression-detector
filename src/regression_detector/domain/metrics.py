@@ -40,17 +40,18 @@ def category_scores(cases: Sequence[CaseOutcome], categories: Sequence[Category]
 
 
 def footprint(cases: Sequence[CaseOutcome], price: Price | None) -> Footprint:
-    """The Footprint of `cases`' calls, at the Variant's `price`.
+    """The Footprint of `cases`' calls, one per vote, at the Variant's `price`.
 
     A figure is unavailable unless every call measured what it needs: a total
     of only some calls would understate it. The Estimated cost is also
     unavailable without a Price.
     """
-    latencies = [case.latency_ms for case in cases if case.latency_ms is not None]
-    measured_latency = bool(cases) and len(latencies) == len(cases)
-    input_tokens = [case.input_tokens for case in cases if case.input_tokens is not None]
-    output_tokens = [case.output_tokens for case in cases if case.output_tokens is not None]
-    measured_tokens = bool(cases) and len(input_tokens) == len(output_tokens) == len(cases)
+    calls = [vote for case in cases for vote in case.votes]
+    latencies = [call.latency_ms for call in calls if call.latency_ms is not None]
+    measured_latency = bool(calls) and len(latencies) == len(calls)
+    input_tokens = [call.input_tokens for call in calls if call.input_tokens is not None]
+    output_tokens = [call.output_tokens for call in calls if call.output_tokens is not None]
+    measured_tokens = bool(calls) and len(input_tokens) == len(output_tokens) == len(calls)
 
     cost = None
     if measured_tokens and price is not None:

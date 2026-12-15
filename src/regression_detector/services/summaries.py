@@ -44,11 +44,12 @@ class CaseProgress:
 
 @dataclass(frozen=True)
 class SuiteEvaluationStart:
-    """The Suite and Variant a Candidate run is about to evaluate."""
+    """The Suite and Variant a Candidate run is about to evaluate, and how many times it runs each case."""
 
     suite: SuiteRecord
     variant: VariantRecord
     case_count: int
+    repeats: int
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from enum import StrEnum
 from typing import TypedDict
@@ -105,21 +106,53 @@ class JudgeVerdict(BaseModel):
 
 
 # ========== CASE RESULT ================
-class CaseOutcome(BaseModel):
-    """How one case of a Run came out, and what its call took: what the Baseline file records of it.
+class Vote(BaseModel):
+    """One repeat of a case: the category its call returned, and what the call took.
 
-    The gate compares the outcomes; the call's figures make the Run's Footprint.
+    The call's figures make the Run's Footprint.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    # None for a repeat that returned no valid category, which votes against the case
+    category: Category | None
+    # None where the provider didn't report them
+    latency_ms: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class CaseOutcome(BaseModel):
+    """How one case of a Run came out, repeat by repeat: what the Baseline file records of it.
+
+    Its prediction, whether it passes and whether it is a Flaky case are
+    derived from its votes, so a file holds them for its readers and a read
+    derives them again. The gate compares the outcomes.
     """
 
     case_id: str
     expected_category: Category
-    predicted_category: Category
-    success: bool
     difficulty: Difficulty
-    # None where the provider didn't report them, or the record predates Footprints
-    latency_ms: float | None = None
-    input_tokens: int | None = None
-    output_tokens: int | None = None
+    # One per repeat, in the order the repeats ran
+    votes: tuple[Vote, ...] = Field(min_length=1)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def predicted_category(self) -> Category | None:
+        """The category more than half the votes returned, or None when none did: a case with no majority fails."""
+        category, count = Counter(vote.category for vote in self.votes).most_common(1)[0]
+        return category if count * 2 > len(self.votes) else None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def success(self) -> bool:
+        return self.predicted_category == self.expected_category
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def flaky(self) -> bool:
+        """Whether the repeats disagree, which makes the case a Flaky case."""
+        return len({vote.category for vote in self.votes}) > 1
 
 
 class CaseResult(CaseOutcome):
@@ -158,10 +191,15 @@ class Run(BaseModel):
 
 # ========== DIFF RESULT ================
 class CaseDiff(BaseModel):
-    """One case that flipped between the Baseline and the Candidate run, with each Run's outcome."""
+    """One case in the Baseline and in the Candidate run, with each Run's outcome: one that flipped, or a Flaky case."""
 
     baseline: CaseOutcome
     candidate: CaseOutcome
+
+    @property
+    def flaky(self) -> bool:
+        """Whether the case is a Flaky case in either Run."""
+        return self.baseline.flaky or self.candidate.flaky
 
 
 class CategoryScore(BaseModel):
@@ -233,8 +271,12 @@ class FootprintDelta(BaseModel):
 
 
 class RunDiff(BaseModel):
+    # How many cases each Run has
+    cases: int
     regressions: list[CaseDiff]
     improvements: list[CaseDiff]
+    # Every case that is a Flaky case in either Run, flipped or not
+    flaky: list[CaseDiff]
     baseline_accuracy: float
     candidate_accuracy: float
     categories: dict[Category, CategoryDelta]

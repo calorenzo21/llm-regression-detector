@@ -23,12 +23,13 @@ def _case(case_id: str, category: Category, summary: str = "The customer asks fo
 CASES = [_case("b-001", B), _case("t-001", T)]
 
 
-def _suite(cases: list[DatasetCase] = CASES, thresholds: Thresholds | None = None) -> Suite:
+def _suite(cases: list[DatasetCase] = CASES, thresholds: Thresholds | None = None, repeats: int = 3) -> Suite:
     return Suite(
         name="email-triage",
         categories=(B, T),
         scorers=Scorers(),
         thresholds=thresholds or Thresholds(),
+        repeats=repeats,
         golden_dataset=Dataset(hash="file-hash", cases=cases),
     )
 
@@ -37,6 +38,10 @@ def test_changing_a_threshold_keeps_the_suite_version():
     tuned = _suite(thresholds=Thresholds(warning=1, critical=5, category_collapse=40))
 
     assert tuned.version == _suite().version
+
+
+def test_changing_the_repeats_keeps_the_suite_version():
+    assert _suite(repeats=5).version == _suite(repeats=3).version
 
 
 def test_changing_a_case_changes_the_suite_version():

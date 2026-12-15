@@ -1,11 +1,11 @@
-"""Run history's ORM tables: a row per Run, and a row per case result, deleted with its Run.
+"""Run history's ORM tables: a row per Run, a row per case result and a row per vote, each deleted with its parent.
 
 A change here needs a migration in `migrations/versions/`.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import ForeignKey, MetaData, Text
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, MetaData, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -61,20 +61,49 @@ class RunRow(Base):
 
 
 class CaseResultRow(Base):
-    """One case's result within a stored Run."""
+    """One case's result within a stored Run, without its votes.
+
+    Its prediction is its votes' majority, derived on read. A migration must
+    not rebuild this table in batch mode: on SQLite that drops it, and with the
+    foreign keys on, the drop cascades to every vote.
+    """
 
     __tablename__ = "case_results"
 
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True)
     case_id: Mapped[str] = mapped_column(primary_key=True)
     expected_category: Mapped[str]
-    predicted_category: Mapped[str]
     expected_summary: Mapped[str]
     predicted_summary: Mapped[str]
+    # Both derived from the votes, and stored for queries: Run history's accuracy, and its Flaky cases
     success: Mapped[bool]
+    flaky: Mapped[bool]
     difficulty: Mapped[str]
+    # The Judge's score from 1 to 5; None when the case wasn't judged
+    summary_score: Mapped[int | None]
+
+    votes: Mapped[list[CaseVoteRow]] = relationship(
+        cascade="all, delete-orphan",
+        # The database deletes them, through the foreign key's ON DELETE CASCADE
+        passive_deletes=True,
+        order_by="CaseVoteRow.repeat",
+    )
+
+
+class CaseVoteRow(Base):
+    """One repeat of a case within a stored Run: the category it returned, and what its call took."""
+
+    __tablename__ = "case_votes"
+    __table_args__ = (
+        ForeignKeyConstraint(["run_id", "case_id"], ["case_results.run_id", "case_results.case_id"], ondelete="CASCADE"),
+    )
+
+    run_id: Mapped[str] = mapped_column(primary_key=True)
+    case_id: Mapped[str] = mapped_column(primary_key=True)
+    # 1 for the case's first repeat
+    repeat: Mapped[int] = mapped_column(primary_key=True)
+    # None for a repeat that returned no valid category
+    category: Mapped[str | None]
     latency_ms: Mapped[float | None]
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
-    # The Judge's score from 1 to 5; None when the case wasn't judged
-    summary_score: Mapped[int | None]
