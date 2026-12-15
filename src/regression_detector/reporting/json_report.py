@@ -42,16 +42,29 @@ def _comparison(comparison: BaselineComparison) -> dict[str, Any]:
         },
         "regressions": [_flipped_case(case) for case in diff.regressions],
         "improvements": [_flipped_case(case) for case in diff.improvements],
+        "flaky_cases": [_flaky_case(case) for case in diff.flaky],
         # Each figure in both Runs and its delta, None where either Run lacks it
         "footprint": comparison.footprint.model_dump(mode="json"),
     }
 
 
-def _flipped_case(case: CaseDiff) -> dict[str, str | None]:
-    """A case that passes in one Run and fails in the other, with each Run's prediction, None where it had no majority."""
+def _flipped_case(case: CaseDiff) -> dict[str, Any]:
+    """A case that passes in one Run and fails in the other, with each Run's prediction, None where it had no majority,
+    and whether it is a Flaky case in either Run."""
     return {
         "case_id": case.candidate.case_id,
         "expected": case.candidate.expected_category,
         "baseline": case.baseline.predicted_category,
         "candidate": case.candidate.predicted_category,
+        "flaky": case.flaky,
+    }
+
+
+def _flaky_case(case: CaseDiff) -> dict[str, Any]:
+    """A case whose repeats disagree in either Run, with each Run's votes in the order its repeats ran."""
+    return {
+        "case_id": case.candidate.case_id,
+        "expected": case.candidate.expected_category,
+        "baseline": [vote.category for vote in case.baseline.votes],
+        "candidate": [vote.category for vote in case.candidate.votes],
     }

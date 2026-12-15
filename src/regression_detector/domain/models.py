@@ -191,10 +191,15 @@ class Run(BaseModel):
 
 # ========== DIFF RESULT ================
 class CaseDiff(BaseModel):
-    """One case that flipped between the Baseline and the Candidate run, with each Run's outcome."""
+    """One case in the Baseline and in the Candidate run, with each Run's outcome: one that flipped, or a Flaky case."""
 
     baseline: CaseOutcome
     candidate: CaseOutcome
+
+    @property
+    def flaky(self) -> bool:
+        """Whether the case is a Flaky case in either Run."""
+        return self.baseline.flaky or self.candidate.flaky
 
 
 class CategoryScore(BaseModel):
@@ -266,8 +271,12 @@ class FootprintDelta(BaseModel):
 
 
 class RunDiff(BaseModel):
+    # How many cases each Run has
+    cases: int
     regressions: list[CaseDiff]
     improvements: list[CaseDiff]
+    # Every case that is a Flaky case in either Run, flipped or not
+    flaky: list[CaseDiff]
     baseline_accuracy: float
     candidate_accuracy: float
     categories: dict[Category, CategoryDelta]

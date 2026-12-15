@@ -6,7 +6,7 @@ names are re-exported here, so the CLI never imports the domain itself.
 
 from ..domain.baseline_gate import BaselineComparison, PromotionReason
 from ..domain.gate import GateDecision, Signal, TriggeredSignal
-from ..domain.models import CaseDiff, CategoryDelta, Footprint, FootprintDelta, GateStatus, RunDiff, RunSummary
+from ..domain.models import CaseDiff, CaseOutcome, CategoryDelta, Footprint, FootprintDelta, GateStatus, RunDiff, RunSummary
 from ..domain.promotion import PromotionRefusal
 from ..domain.records import RunRecord
 from .history import check_drift, list_runs, upgrade_run_history
@@ -24,6 +24,7 @@ from .summaries import (
 __all__ = [
     "BaselineComparison",
     "CaseDiff",
+    "CaseOutcome",
     "CaseProgress",
     "CategoryDelta",
     "DriftCheck",

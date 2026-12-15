@@ -341,8 +341,16 @@ def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
         "value": 75.0,
         "threshold": 8.0,
         "category": None,
+        "flaky": False,
     }
-    regressions = {"signal": "regressions", "status": "warning", "value": 6.0, "threshold": None, "category": None}
+    regressions = {
+        "signal": "regressions",
+        "status": "warning",
+        "value": 6.0,
+        "threshold": None,
+        "category": None,
+        "flaky": False,
+    }
     assert regressions in document["signals"]
     assert document["comparison"]["categories"]["billing"] == {
         "cases": 2,
@@ -350,7 +358,7 @@ def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
         "candidate_accuracy": 0.0,
         "delta": -1.0,
     }
-    flipped = {"case_id": "billing-001", "expected": "billing", "baseline": "billing", "candidate": "general"}
+    flipped = {"case_id": "billing-001", "expected": "billing", "baseline": "billing", "candidate": "general", "flaky": False}
     assert flipped in document["comparison"]["regressions"]
     assert document["candidate"]["suite"]["name"] == "email-triage"
     assert document["candidate"]["categories"]["billing"] == {"cases": 2, "accuracy": 0.0}
