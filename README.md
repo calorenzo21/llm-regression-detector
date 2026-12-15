@@ -22,8 +22,9 @@ suites/<suite>/*.jsonl      ┘   (40 casos, temp=0)       ├─> diff ──> 
 
 ## Quickstart
 
-Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con un modelo descargado (`ollama pull qwen2.5:7b`).
-Una Variant con `provider: anthropic` corre en el API de Anthropic y necesita la key en `LLM__ANTHROPIC_API_KEY`.
+Requisitos: [uv](https://docs.astral.sh/uv/). La Variant de email-triage corre en Claude Haiku 5.5 por el API de
+Anthropic y necesita la key en `LLM__ANTHROPIC_API_KEY`. Sin key, `variant.ollama.yaml` corre el mismo prompt en
+[Ollama](https://ollama.com) local (`ollama pull qwen2.5:7b`).
 
 ```bash
 make setup                                                     # dependencias en Python 3.12 + git hooks
@@ -31,6 +32,7 @@ make help                                                      # lint, format, t
 make test                                                      # unit, integración y CLI end-to-end, con cobertura (falla bajo 85%)
 uv run regression-detector db upgrade                          # crea o migra el historial de runs
 uv run regression-detector gate email-triage                   # gate de la Suite contra su Baseline
+uv run regression-detector gate email-triage --variant suites/email-triage/variant.ollama.yaml   # lo mismo en Ollama, sin key
 uv run regression-detector promote email-triage --run reports/email-triage.json   # ese Run pasa a ser el Baseline
 uv run regression-detector history                             # runs guardados
 ```
@@ -101,10 +103,12 @@ El coste estimado sale del `price` del `variant.yaml`, en USD por millón de tok
 Queda fuera del Variant fingerprint, así que cambiar solo el precio no pide Promotion:
 
 ```yaml
-price:
-  input_usd_per_mtok: 0     # Ollama local no cobra por token
-  output_usd_per_mtok: 0
+price:                      # Claude Haiku 5.5, prompts de hasta 100K tokens
+  input_usd_per_mtok: 0.10
+  output_usd_per_mtok: 0.50
 ```
+
+`variant.ollama.yaml` declara precio 0: Ollama local no cobra por token.
 
 Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavailable`. Lo mismo pasa con
 cualquier cifra de un Baseline promovido antes de que existiera el Footprint: el gate la muestra
@@ -162,6 +166,10 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 `suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
 reportes como artifact, comenta el PR y **falla el job con cualquier salida distinta de 0**:
 crítico, Promotion requerida o error de infraestructura. Lint y tests corren aparte, en `ci.yml`.
+
+La Variant corre en Anthropic con el secret `ANTHROPIC_API_KEY` del repo, que solo recibe el paso del gate,
+como `LLM__ANTHROPIC_API_KEY`. Sin el secret (aún no añadido, o un PR desde un fork) el job no hace ningún Run:
+lo avisa con un warning y en el comentario del PR, y pasa, porque no decidió nada.
 
 Docker: `docker build -t regression-detector .` — el modelo NO va dentro de la imagen;
 se conecta a un Ollama externo vía `LLM__OLLAMA_HOST`, o a Anthropic con `LLM__ANTHROPIC_API_KEY`.
