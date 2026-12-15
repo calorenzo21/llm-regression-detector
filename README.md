@@ -22,9 +22,8 @@ suites/<suite>/*.jsonl      ┘   (40 casos x 3 repeats)   ├─> diff ──> 
 
 ## Quickstart
 
-Requisitos: [uv](https://docs.astral.sh/uv/). La Variant de email-triage corre en Claude Haiku 5.5 por el API de
-Anthropic y necesita la key en `LLM__ANTHROPIC_API_KEY`. Sin key, `variant.ollama.yaml` corre el mismo prompt en
-[Ollama](https://ollama.com) local (`ollama pull qwen2.5:7b`).
+Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con un modelo descargado (`ollama pull qwen2.5:7b`).
+Una Variant con `provider: anthropic` corre en el API de Anthropic y necesita la key en `LLM__ANTHROPIC_API_KEY`.
 
 ```bash
 make setup                                                     # dependencias en Python 3.12 + git hooks
@@ -32,7 +31,6 @@ make help                                                      # lint, format, t
 make test                                                      # unit, integración y CLI end-to-end, con cobertura (falla bajo 85%)
 uv run regression-detector db upgrade                          # crea o migra el historial de runs
 uv run regression-detector gate email-triage                   # gate de la Suite contra su Baseline
-uv run regression-detector gate email-triage --variant suites/email-triage/variant.ollama.yaml   # lo mismo en Ollama, sin key
 uv run regression-detector promote email-triage --run reports/email-triage.json   # ese Run pasa a ser el Baseline
 uv run regression-detector history                             # runs guardados
 ```
@@ -124,12 +122,10 @@ El coste estimado sale del `price` del `variant.yaml`, en USD por millón de tok
 Queda fuera del Variant fingerprint, así que cambiar solo el precio no pide Promotion:
 
 ```yaml
-price:                      # Claude Haiku 5.5, prompts de hasta 100K tokens
-  input_usd_per_mtok: 0.10
-  output_usd_per_mtok: 0.50
+price:
+  input_usd_per_mtok: 0     # Ollama local no cobra por token
+  output_usd_per_mtok: 0
 ```
-
-`variant.ollama.yaml` declara precio 0: Ollama local no cobra por token.
 
 Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavailable`.
 
@@ -187,23 +183,23 @@ reportes como artifact, comenta el PR y **falla el job con cualquier salida dist
 crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
 aparte, en `ci.yml`.
 
-La Variant corre en Anthropic con el secret `ANTHROPIC_API_KEY` del repo, que solo recibe el paso del gate,
-como `LLM__ANTHROPIC_API_KEY`. Sin el secret (aún no añadido, o un PR desde un fork) el job no hace ningún Run:
-lo avisa con un warning y en el comentario del PR, y pasa, porque no decidió nada.
-
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
-ni secretos: las Suites se montan en `/app/suites` y la key se pasa al correr (`-e LLM__ANTHROPIC_API_KEY`, sin
-valor, toma la del shell). En Linux con un uid distinto de 1000, añade `--user "$(id -u):$(id -g)"`.
+ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
+`host.docker.internal`. En Linux, añade `--add-host=host.docker.internal:host-gateway`, y con un uid distinto de
+1000, `--user "$(id -u):$(id -g)"`. Una Variant de Anthropic necesita además `-e LLM__ANTHROPIC_API_KEY`, que sin
+valor toma la key del shell.
 
 ```bash
 docker build -t regression-detector .
 mkdir -p reports
-docker run --rm -e LLM__ANTHROPIC_API_KEY -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
+docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
+  -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
   regression-detector gate email-triage --no-history
 ```
 
 `compose.yaml` añade Postgres para el historial de runs: cada `docker compose run` del detector espera a Postgres
-y aplica `db upgrade` antes del comando. La key sale del shell o del `.env` del repo.
+y aplica `db upgrade` antes del comando. Llega al Ollama de esta máquina salvo que `LLM__OLLAMA_HOST` nombre otro;
+la key de Anthropic, si una Variant la necesita, sale del shell o del `.env` del repo.
 
 ```bash
 docker compose run --rm detector gate email-triage             # db upgrade y luego gate; el Run queda en Postgres
