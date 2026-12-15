@@ -1,32 +1,50 @@
-# Packages the detector with the Suites, each with its Golden dataset, prompts,
-# Variant and Baseline.
-# The LLM stays outside: the container talks to an external Ollama through
-# LLM__OLLAMA_HOST (12-factor).
+# The detector's CLI and its migrations, without any Suite: the Suites, each
+# with its Golden dataset, prompts, Variant and Baseline, are mounted at
+# /app/suites when the container runs. Nor does the image hold a model or a
+# secret: the Variant's provider is reached over the network, Anthropic with
+# LLM__ANTHROPIC_API_KEY, passed when the container runs.
 #
 #   docker build -t regression-detector .
-#   docker run --rm -v "$PWD/results:/app/results" regression-detector db upgrade
-#   docker run --rm \
-#     -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
-#     -v "$PWD/results:/app/results" -v "$PWD/reports:/app/reports" \
-#     regression-detector gate email-triage
+#   mkdir -p reports
+#   docker run --rm -e LLM__ANTHROPIC_API_KEY \
+#     -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
+#     regression-detector gate email-triage --no-history
+#
+# `-e LLM__ANTHROPIC_API_KEY`, without a value, passes the shell's key through.
+# compose.yaml runs the same image with Postgres for Run history.
 
-FROM python:3.12-slim
+# uv and its cache stay in the build stage: the final image copies only /app
+FROM ghcr.io/astral-sh/uv:0.11.23 AS uv
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
+FROM python:3.12-slim AS build
+COPY --from=uv /uv /bin/uv
 WORKDIR /app
-ENV UV_COMPILE_BYTECODE=1
+# Bytecode is compiled at build time because the runtime user can't write it,
+# and uv uses the image's Python rather than downloading one
+ENV UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 
 # The dependencies first: they change rarely, so a rebuild after a code change
 # reuses their cached layer
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev
+RUN uv sync --frozen --no-dev --no-install-project
 
-# Then the code and the versioned files
+# Then the package, installed editable as `uv sync` does everywhere: it finds
+# migrations/ beside src/
 COPY src/ src/
 COPY migrations/ migrations/
-COPY suites/ suites/
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev && .venv/bin/python -m compileall -q src
 
-ENTRYPOINT ["uv", "run", "regression-detector"]
+FROM python:3.12-slim
+# uid 1000, the first user on most Linux hosts, so the reports it writes to a
+# bind mount belong to that user
+RUN useradd --uid 1000 --user-group --no-create-home --home-dir /app detector
+WORKDIR /app
+# The code stays root's: the detector can run it, not change it
+COPY --from=build /app /app
+# Where gate writes the reports, and where Run history's default SQLite file goes
+RUN mkdir reports results && chown detector:detector reports results
+USER detector
+ENV PATH="/app/.venv/bin:$PATH"
+
+ENTRYPOINT ["regression-detector"]
 CMD ["--help"]

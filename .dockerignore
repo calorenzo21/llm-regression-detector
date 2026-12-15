@@ -1,11 +1,10 @@
-.venv/
-.git/
-.env
-__pycache__/
-*.pyc
-.pytest_cache/
-results/
-reports/
-practicas/
-tests/
-*.md
+# Only what the image installs enters the build context. Everything else stays
+# out, so no Suite, Golden dataset, Baseline or .env can reach the image, even
+# through a careless COPY.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!migrations/
+**/__pycache__/
+**/*.pyc
