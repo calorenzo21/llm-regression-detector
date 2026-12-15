@@ -8,8 +8,10 @@
 #   docker compose down      # stops Postgres and keeps Run history; `down -v` deletes it
 #
 # The Suites are mounted read-only from ./suites and the reports land in
-# ./reports. LLM__ANTHROPIC_API_KEY comes from the shell that runs compose, or
-# from the repo's .env, which git ignores; never from this file.
+# ./reports. The detector reaches the Ollama on this machine, unless
+# LLM__OLLAMA_HOST names another. LLM__ANTHROPIC_API_KEY, for a Variant on
+# Anthropic, comes from the shell that runs compose, or from the repo's .env,
+# which git ignores; never from this file.
 #
 # The image is built from this repo the first time and never pulled, since no
 # registry has it. After changing the code, rebuild it with `docker compose build`.
@@ -48,9 +50,13 @@ services:
     pull_policy: never
     environment:
       DB__URL: *db-url
-      # Without a value: each takes the shell's or .env's value, and stays unset when neither has one
+      # Without a value: it takes the shell's or .env's value, and stays unset when neither has one
       LLM__ANTHROPIC_API_KEY:
-      LLM__OLLAMA_HOST:
+      # This machine's Ollama, unless the shell or .env names another
+      LLM__OLLAMA_HOST: ${LLM__OLLAMA_HOST:-http://host.docker.internal:11434}
+    # Docker Desktop and Colima define host.docker.internal; on Linux this does
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./suites:/app/suites:ro
       - ./reports:/app/reports

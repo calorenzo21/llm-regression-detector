@@ -4,10 +4,9 @@
 # the job: 1 critical, 2 usage error, 3 Promotion required, 4 infrastructure
 # error. Lint and tests run separately in ci.yml, on every PR.
 #
-# The Variant runs on the Anthropic API with the repo secret ANTHROPIC_API_KEY.
-# Without it (a repo that hasn't added it yet, or a PR from a fork, which gets
-# no secrets) the job makes no Run: it says so in a warning and on the PR, and
-# passes, because nothing was decided.
+# Runtime note: the model runs on the runner's CPU (no GPU). With qwen2.5:7b
+# and 3 repeats a Run makes 120 calls and takes ~30-90 min. For real teams: a
+# self-hosted runner with a GPU, or a smaller model with its own Baseline.
 name: eval-regression-gate
 
 on:
@@ -24,24 +23,46 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 120
     env:
+      # One classification takes ~15 s on the runner's CPU; the default 120 s
+      # deadline per call leaves too little room for a slow runner.
+      LLM__TIMEOUT_SECONDS: "300"
+      # On the runner's CPU, more calls in flight don't finish sooner: they
+      # share it, and each one's wait counts toward its deadline.
+      LLM__CONCURRENCY: "1"
       # Every uv command, including `uv run`, installs exactly what uv.lock
       # pins. Python 3.12 comes from .python-version.
       UV_FROZEN: "1"
-      # Whether the secret exists, as true or false: the key itself reaches the gate step only
-      HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
 
+      - name: Read the model the Variant declares
+        run: |
+          # The model to pull is the one variant.yaml names, so CI evaluates the declared Variant
+          VARIANT_MODEL=$(uv run python -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["model"])' suites/email-triage/variant.yaml)
+          echo "VARIANT_MODEL=$VARIANT_MODEL" >> "$GITHUB_ENV"
+
+      - name: Cache the Ollama model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ env.VARIANT_MODEL }}
+
+      - name: Install Ollama and load the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve &
+          sleep 5
+          ollama pull "$VARIANT_MODEL"
+          # A request without a prompt loads the model into memory, so the
+          # first case's call doesn't also pay for loading 4.7 GB from disk
+          curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$VARIANT_MODEL\"}"
+
       - name: Gate the Suite against its Baseline
         id: eval
-        if: env.HAS_ANTHROPIC_KEY == 'true'
-        env:
-          # The CLI never prints the key, not even under --verbose
-          LLM__ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           # Without pipefail the step takes tee's exit code and a CRITICAL
           # Gate status passes. tee still writes the output for the PR comment.
@@ -49,22 +70,12 @@ jobs:
           set -o pipefail
           uv run regression-detector gate email-triage --no-history | tee eval-output.txt
 
-      - name: Skip the gate without an Anthropic API key
-        if: env.HAS_ANTHROPIC_KEY != 'true'
-        run: |
-          message="Gate skipped: the repo has no ANTHROPIC_API_KEY secret, so no Run was made and nothing was decided."
-          echo "::warning::$message"
-          echo "$message" >> "$GITHUB_STEP_SUMMARY"
-          echo "$message" > eval-output.txt
-
       - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: eval-report
           path: reports/
-          # A skipped gate writes no reports
-          if-no-files-found: ignore
 
       - name: Comment on the PR
         if: always()
@@ -75,8 +86,7 @@ jobs:
             let body = '## 🧪 Regression gate\n\n```\n';
             try { body += fs.readFileSync('eval-output.txt', 'utf8').slice(-2500); }
             catch { body += '(no output: the Run failed before producing results)'; }
-            body += '\n```\n';
-            if (fs.existsSync('reports')) body += '_HTML and JSON reports in the workflow artifacts._';
+            body += '\n```\n_HTML and JSON reports in the workflow artifacts._';
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
