@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from ..clients.llm import LLMClient, LLMResponse
 from ..domain.classifier import get_messages
 from ..domain.judge import verdict_messages
-from ..domain.models import CaseResult, ClassifierOutput, Dataset, JudgeVerdict, PromptConfig, Run
+from ..domain.models import CaseResult, ClassifierOutput, Dataset, JudgeVerdict, PromptConfig, Run, Vote
 from ..exceptions import InvalidOutputError
 from .summaries import CaseProgress
 
@@ -66,14 +66,11 @@ async def evaluate_variant(
                 case_id=c.id,
                 run_id=run_id,
                 expected_category=c.expected_category,
-                predicted_category=resp.category,
                 expected_summary=c.expected_summary,
                 predicted_summary=resp.summary,
-                success=(resp.category == c.expected_category),
                 difficulty=c.difficulty,
-                latency_ms=stats.latency_ms,
-                input_tokens=stats.input_tokens,
-                output_tokens=stats.output_tokens,
+                # CallStats names its figures as a vote records them
+                votes=(Vote(category=resp.category, **stats.model_dump()),),
                 summary_score=summary_score,
             )
         )

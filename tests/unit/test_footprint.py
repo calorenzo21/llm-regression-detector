@@ -4,7 +4,7 @@ import pytest
 
 from regression_detector.domain.models import CallStats, Category, Footprint, Price
 
-B = Category.BILLING
+B, T = Category.BILLING, Category.TECHNICAL
 PRICE = Price(input_usd_per_mtok=1, output_usd_per_mtok=5)
 
 
@@ -61,8 +61,15 @@ def test_a_call_that_reported_no_tokens_leaves_the_tokens_and_the_cost_unavailab
     assert footprint.latency_p50_ms == 100
 
 
-def test_cases_that_measured_nothing_leave_the_whole_footprint_unavailable(record_factory):
-    # As in a Baseline file promoted before Footprints existed
+def test_calls_that_measured_nothing_leave_the_whole_footprint_unavailable(record_factory):
     footprint = record_factory({"c1": (B, B)}, price=PRICE).footprint
 
     assert footprint == Footprint(latency_p50_ms=None, latency_p95_ms=None, total_tokens=None, estimated_cost_usd=None)
+
+
+def test_every_repeat_of_a_case_is_a_call(record_factory):
+    # One case repeated three times, each call 10 input and 1 output tokens: 30 and 3 in all
+    footprint = record_factory({"c1": (B, (B, T, B))}, calls=[_call(input_tokens=10, output_tokens=1)], price=PRICE).footprint
+
+    assert footprint.total_tokens == 33
+    assert footprint.estimated_cost_usd == pytest.approx(0.000045)

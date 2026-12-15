@@ -205,6 +205,17 @@ def test_a_baseline_of_an_outdated_schema_requires_promotion(email_triage, ollam
     assert "has a schema this version of the gate doesn't read" in result.stdout
 
 
+def test_a_baseline_from_before_repeats_requires_promotion_and_is_not_compared(email_triage, ollama, gate):
+    email_triage.baseline_from_before_repeats()
+    classify(email_triage, ollama, as_category="general")
+
+    result = gate()
+
+    assert result.exit_code == 3
+    assert "suites/email-triage/baseline.json has a schema this version of the gate doesn't read" in result.stdout
+    assert "Gate status" not in result.stdout
+
+
 # --- 4: infrastructure error -------------------------------------------------
 
 
@@ -382,8 +393,10 @@ def test_the_footprint_is_reported_against_the_baselines(email_triage, ollama, g
     assert _table_row(result.stdout, "Estimated cost", "$0.1600", "$0.2160", "+$0.0560")
 
 
-def test_a_baseline_without_a_footprint_shows_its_figures_as_unavailable_and_still_gates(email_triage, ollama, gate, tmp_path):
-    email_triage.baseline_from_before_footprints()
+def test_a_baseline_whose_calls_measured_nothing_shows_its_figures_as_unavailable_and_still_gates(
+    email_triage, ollama, gate, tmp_path
+):
+    email_triage.baseline()
     email_triage.priced(PRICE)
     classify(email_triage, ollama)
 

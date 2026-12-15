@@ -18,8 +18,9 @@ from .validation import describe
 
 BASELINE_FILE = "baseline.json"
 # Bump it when the file's fields change, so an older Baseline asks for Promotion instead of failing to parse.
-# Fields added as optional keep it: a Baseline without them still reads, as one without a Footprint does.
-SCHEMA_VERSION = 1
+# Fields added as optional keep it: a Baseline without them still reads.
+# 2: each case records a vote per repeat, and whether it is a Flaky case.
+SCHEMA_VERSION = 2
 
 # The file's keys in the order a reader wants them: what was measured and evaluated, the scores, the Footprint,
 # then every case
@@ -35,6 +36,8 @@ _KEY_ORDER = (
     "footprint",
     "cases",
 )
+# A case's keys: its outcome, then the votes it comes from
+_CASE_KEY_ORDER = ("case_id", "expected_category", "predicted_category", "success", "flaky", "difficulty", "votes")
 
 
 def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:
@@ -63,6 +66,7 @@ def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:
 def write_baseline(record: RunRecord, path: Path) -> None:
     """Write `record` to `path` as a Baseline file. Raises BaselineWriteError when the file can't be written."""
     document = {"schema_version": SCHEMA_VERSION, **record.model_dump(mode="json")}
+    document["cases"] = [{key: case[key] for key in _CASE_KEY_ORDER} for case in document["cases"]]
     ordered = {key: document[key] for key in _KEY_ORDER}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

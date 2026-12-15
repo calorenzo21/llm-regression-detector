@@ -12,7 +12,7 @@ from regression_detector.domain.models import Category, Price
 from regression_detector.exceptions import RunHistoryError, RunHistoryNotMigratedError
 from regression_detector.repositories.run_history import RunHistory
 
-B, T = Category.BILLING, Category.TECHNICAL
+B, T, A = Category.BILLING, Category.TECHNICAL, Category.ACCOUNT
 
 
 @pytest.fixture
@@ -47,8 +47,22 @@ def test_a_run_of_a_suite_reads_back_with_its_suite_variant_and_source_commit(hi
     assert history.latest_run() == run
 
 
+def test_a_run_reads_back_with_every_repeats_vote_and_its_flaky_cases(history, factory):
+    run = factory({"c1": (B, (B, T, B)), "c2": (T, (B, B, B)), "c3": (B, (B, T, A))})
+
+    history.save(run)
+    stored = history.latest_run()
+
+    assert stored == run
+    assert [(case.predicted_category, case.success, case.flaky) for case in stored.result_cases] == [
+        (B, True, True),
+        (B, False, False),
+        (None, False, True),
+    ]
+
+
 def test_a_run_reads_back_with_the_price_of_its_variant(history, factory):
-    # With each call's latency and tokens, which every case result keeps, it is all a Footprint derives from
+    # With each call's latency and tokens, which every vote keeps, it is all a Footprint derives from
     price = Price(input_usd_per_mtok=0.8, output_usd_per_mtok=4)
     run = factory({"c1": (B, B)}).model_copy(update={"price": price})
 
@@ -87,6 +101,19 @@ def test_summaries_derive_accuracy_and_averages_from_the_case_results(history, f
     assert summary.accuracy == 0.75
     assert summary.avg_summary_score == pytest.approx(11 / 3)
     assert summary.avg_latency_ms == 100.0
+
+
+def test_the_mean_latency_of_a_summary_averages_every_call_not_every_case(history, factory):
+    run = factory({"c1": (B, B), "c2": (T, (T, T, T))})
+    # c1's one call took 100 ms, and c2's three took 100, 400 and 400: 1,000 ms over 4 calls
+    first, second = run.result_cases
+    votes = tuple(vote.model_copy(update={"latency_ms": ms}) for vote, ms in zip(second.votes, (100, 400, 400), strict=True))
+    cases = [first, second.model_copy(update={"votes": votes})]
+    history.save(run.model_copy(update={"result_cases": cases}))
+
+    [summary] = history.summaries(limit=20)
+
+    assert summary.avg_latency_ms == 250.0
 
 
 def test_summaries_are_the_latest_runs_the_oldest_first(history, factory):

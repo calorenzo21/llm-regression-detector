@@ -47,8 +47,8 @@ def _comparison(comparison: BaselineComparison) -> dict[str, Any]:
     }
 
 
-def _flipped_case(case: CaseDiff) -> dict[str, str]:
-    """A case that passes in one Run and fails in the other, with each Run's prediction."""
+def _flipped_case(case: CaseDiff) -> dict[str, str | None]:
+    """A case that passes in one Run and fails in the other, with each Run's prediction, None where it had no majority."""
     return {
         "case_id": case.candidate.case_id,
         "expected": case.candidate.expected_category,

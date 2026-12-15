@@ -34,7 +34,8 @@ def test_gate_stores_the_run_with_the_price_its_variant_declares(email_triage, o
     with RunHistory("sqlite:///results/eval.db") as history:
         stored = history.latest_run()
     assert stored.price == Price(input_usd_per_mtok=0.8, output_usd_per_mtok=4)
-    assert {(case.latency_ms, case.input_tokens, case.output_tokens) for case in stored.result_cases} == {(250.0, 120, 30)}
+    calls = {(vote.latency_ms, vote.input_tokens, vote.output_tokens) for case in stored.result_cases for vote in case.votes}
+    assert calls == {(250.0, 120, 30)}
 
 
 def test_db_upgrade_prepares_an_empty_history(run_cli):
@@ -130,8 +131,8 @@ def test_db_upgrade_names_the_revision_it_reached(run_cli):
     text = run_cli("db", "upgrade")
     as_json = run_cli("db", "upgrade", "--format", "json")
 
-    assert "Run history is at the latest migration, 0004." in text.stdout
-    assert json.loads(as_json.stdout) == {"revision": "0004"}
+    assert "Run history is at the latest migration, 0005." in text.stdout
+    assert json.loads(as_json.stdout) == {"revision": "0005"}
 
 
 def test_drift_reports_the_moving_average_against_its_threshold(email_triage, ollama, gate, run_cli, monkeypatch):

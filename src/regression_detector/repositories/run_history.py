@@ -1,4 +1,4 @@
-"""Run history in a SQL database: every stored Run with its case results."""
+"""Run history in a SQL database: every stored Run with its case results and their votes."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..db import migrations
 from ..db.engine import make_engine
-from ..db.tables import CaseResultRow, RunRow
+from ..db.tables import CaseResultRow, CaseVoteRow, RunRow
 from ..domain.models import CaseResult, Price, Run, RunSummary
 from ..exceptions import RunHistoryError, RunHistoryNotMigratedError
 
@@ -59,7 +59,7 @@ class RunHistory:
             self._require_latest_migration()
 
     def save(self, run: Run) -> None:
-        """Store `run` with its case results, all or nothing."""
+        """Store `run` with its case results and their votes, all or nothing."""
         with self._session() as session:
             session.add(_to_row(run))
 
@@ -67,16 +67,26 @@ class RunHistory:
         """The most recent stored Run, or None when none is stored."""
         with self._session() as session:
             row = session.scalars(
-                select(RunRow).options(selectinload(RunRow.case_results)).order_by(RunRow.timestamp.desc()).limit(1)
+                select(RunRow)
+                .options(selectinload(RunRow.case_results).selectinload(CaseResultRow.votes))
+                .order_by(RunRow.timestamp.desc())
+                .limit(1)
             ).first()
             return _to_run(row) if row is not None else None
 
     def summaries(self, limit: int) -> list[RunSummary]:
         """The latest `limit` stored Runs without their cases, the oldest first.
 
-        Accuracy and the averages are derived from the case results by the
-        query, never stored, so they have one source of truth.
+        Accuracy and the averages are derived from the case results and their
+        votes by the query, never stored, so they have one source of truth. The
+        mean latency is every call's: each vote is one.
         """
+        # Averaged apart from the cases, which a join with the votes would repeat once per vote
+        latency = (
+            select(CaseVoteRow.run_id, cast(func.avg(CaseVoteRow.latency_ms), Float).label("avg_latency_ms"))
+            .group_by(CaseVoteRow.run_id)
+            .subquery()
+        )
         statement = (
             select(
                 RunRow.id,
@@ -87,10 +97,11 @@ class RunHistory:
                 # Postgres averages neither booleans nor integers into a float
                 cast(func.avg(cast(CaseResultRow.success, Integer)), Float).label("accuracy"),
                 cast(func.avg(CaseResultRow.summary_score), Float).label("avg_summary_score"),
-                cast(func.avg(CaseResultRow.latency_ms), Float).label("avg_latency_ms"),
+                latency.c.avg_latency_ms,
             )
             .join(RunRow.case_results)
-            .group_by(RunRow.id)
+            .outerjoin(latency, latency.c.run_id == RunRow.id)
+            .group_by(RunRow.id, latency.c.avg_latency_ms)
             .order_by(RunRow.timestamp.desc())
             .limit(limit)
         )
@@ -149,7 +160,15 @@ def _to_row(run: Run) -> RunRow:
         source_commit=run.source_commit,
         price_input_usd_per_mtok=run.price.input_usd_per_mtok if run.price is not None else None,
         price_output_usd_per_mtok=run.price.output_usd_per_mtok if run.price is not None else None,
-        case_results=[CaseResultRow(**case.model_dump(mode="json")) for case in run.result_cases],
+        case_results=[_to_case_row(case) for case in run.result_cases],
+    )
+
+
+def _to_case_row(case: CaseResult) -> CaseResultRow:
+    """The case's row, with its success and flaky flags, and a row per vote numbered from 1. Its prediction is derived."""
+    return CaseResultRow(
+        **case.model_dump(mode="json", exclude={"predicted_category", "votes"}),
+        votes=[CaseVoteRow(repeat=number, **vote.model_dump(mode="json")) for number, vote in enumerate(case.votes, start=1)],
     )
 
 

@@ -133,7 +133,7 @@ def test_promote_writes_the_gated_candidate_run_and_names_it(email_triage, ollam
     result = run_cli("promote", "email-triage", "--run", RUN_FILE)
 
     baseline = json.loads(email_triage.baseline_file.read_text())
-    assert (baseline["schema_version"], baseline["run_id"]) == (1, candidate["run_id"])
+    assert (baseline["schema_version"], baseline["run_id"]) == (2, candidate["run_id"])
     assert baseline["cases"] == candidate["cases"]
     assert (
         f"Promoted Run {candidate['run_id'][:8]} (accuracy 100.00%, Variant ollama variant-model "
