@@ -17,9 +17,9 @@
     },
     "fingerprint": "ff4061636296c36b68b3c12f18b101aa1aa4b21a2c863794554dd06759aeebdf"
   },
-  "run_id": "cfd9d537-3839-48bf-82a7-56402196f14b",
-  "created_at": "2026-12-15T16:44:36.278980Z",
-  "source_commit": "08e459e38aadaf1f78339a61bb480f888390e9db",
+  "run_id": "58814e2b-b706-4e03-8323-6d7cbe2a8415",
+  "created_at": "2026-12-15T18:56:54.357854Z",
+  "source_commit": "fb8988d07ea065beee8461cc6eade9aed387c244",
   "accuracy": 0.875,
   "categories": {
     "billing": {
@@ -40,9 +40,9 @@
     }
   },
   "footprint": {
-    "latency_p50_ms": 6331.0785,
-    "latency_p95_ms": 6994.3001351,
-    "total_tokens": 94932,
+    "latency_p50_ms": 6129.6416045,
+    "latency_p95_ms": 7468.982580899998,
+    "total_tokens": 31644,
     "estimated_cost_usd": 0.0
   },
   "cases": [
@@ -56,19 +56,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 5517.487208,
-          "input_tokens": 780,
-          "output_tokens": 40
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6312.246208,
-          "input_tokens": 780,
-          "output_tokens": 40
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6496.196375,
+          "latency_ms": 7430.201708,
           "input_tokens": 780,
           "output_tokens": 40
         }
@@ -84,19 +72,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 7711.502875,
-          "input_tokens": 753,
-          "output_tokens": 26
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6368.221709,
-          "input_tokens": 753,
-          "output_tokens": 26
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6393.742208,
+          "latency_ms": 8810.601875,
           "input_tokens": 753,
           "output_tokens": 26
         }
@@ -112,19 +88,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 6310.883417,
-          "input_tokens": 757,
-          "output_tokens": 36
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6459.995083,
-          "input_tokens": 757,
-          "output_tokens": 36
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6587.578792,
+          "latency_ms": 5901.575459,
           "input_tokens": 757,
           "output_tokens": 36
         }
@@ -140,19 +104,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 3658.776417,
-          "input_tokens": 786,
-          "output_tokens": 29
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6024.188791,
-          "input_tokens": 786,
-          "output_tokens": 29
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6334.5985,
+          "latency_ms": 6565.260459,
           "input_tokens": 786,
           "output_tokens": 29
         }
@@ -168,19 +120,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 7096.382875,
-          "input_tokens": 824,
-          "output_tokens": 35
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6471.064583,
-          "input_tokens": 824,
-          "output_tokens": 35
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6554.603709,
+          "latency_ms": 8205.819166,
           "input_tokens": 824,
           "output_tokens": 35
         }
@@ -196,19 +136,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 8706.032375,
-          "input_tokens": 818,
-          "output_tokens": 46
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6521.45425,
-          "input_tokens": 818,
-          "output_tokens": 46
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6466.649875,
+          "latency_ms": 5101.892458,
           "input_tokens": 818,
           "output_tokens": 46
         }
@@ -224,19 +152,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 9513.44325,
-          "input_tokens": 765,
-          "output_tokens": 37
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6566.074875,
-          "input_tokens": 765,
-          "output_tokens": 37
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6432.493417,
+          "latency_ms": 4113.829167,
           "input_tokens": 765,
           "output_tokens": 37
         }
@@ -252,19 +168,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 4598.229416,
-          "input_tokens": 751,
-          "output_tokens": 43
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6062.584875,
-          "input_tokens": 751,
-          "output_tokens": 43
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6333.529958,
+          "latency_ms": 3303.488917,
           "input_tokens": 751,
           "output_tokens": 43
         }
@@ -280,19 +184,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 6769.162292,
-          "input_tokens": 770,
-          "output_tokens": 43
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6838.513084,
-          "input_tokens": 770,
-          "output_tokens": 43
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6670.08325,
+          "latency_ms": 6403.632208,
           "input_tokens": 770,
           "output_tokens": 43
         }
@@ -308,19 +200,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 6713.1955,
-          "input_tokens": 781,
-          "output_tokens": 40
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6802.47225,
-          "input_tokens": 781,
-          "output_tokens": 40
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6612.007083,
+          "latency_ms": 6457.029166,
           "input_tokens": 781,
           "output_tokens": 40
         }
@@ -336,19 +216,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 6613.001333,
-          "input_tokens": 771,
-          "output_tokens": 36
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6695.844917,
-          "input_tokens": 771,
-          "output_tokens": 36
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6521.840959,
+          "latency_ms": 6258.096,
           "input_tokens": 771,
           "output_tokens": 36
         }
@@ -364,19 +232,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 6829.358042,
-          "input_tokens": 781,
-          "output_tokens": 44
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6901.072292,
-          "input_tokens": 781,
-          "output_tokens": 44
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6648.935792,
+          "latency_ms": 6386.760459,
           "input_tokens": 781,
           "output_tokens": 44
         }
@@ -392,19 +248,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6943.572375,
-          "input_tokens": 760,
-          "output_tokens": 39
-        },
-        {
-          "category": "account",
-          "latency_ms": 6993.434083,
-          "input_tokens": 760,
-          "output_tokens": 39
-        },
-        {
-          "category": "account",
-          "latency_ms": 6682.511375,
+          "latency_ms": 6554.45475,
           "input_tokens": 760,
           "output_tokens": 39
         }
@@ -420,19 +264,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 7010.755125,
-          "input_tokens": 732,
-          "output_tokens": 32
-        },
-        {
-          "category": "account",
-          "latency_ms": 7024.178959,
-          "input_tokens": 732,
-          "output_tokens": 32
-        },
-        {
-          "category": "account",
-          "latency_ms": 6709.623541,
+          "latency_ms": 6336.708083,
           "input_tokens": 732,
           "output_tokens": 32
         }
@@ -448,19 +280,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6795.2855,
-          "input_tokens": 742,
-          "output_tokens": 33
-        },
-        {
-          "category": "account",
-          "latency_ms": 6744.999625,
-          "input_tokens": 742,
-          "output_tokens": 33
-        },
-        {
-          "category": "account",
-          "latency_ms": 6447.167458,
+          "latency_ms": 6285.732584,
           "input_tokens": 742,
           "output_tokens": 33
         }
@@ -476,19 +296,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6690.531,
-          "input_tokens": 805,
-          "output_tokens": 28
-        },
-        {
-          "category": "account",
-          "latency_ms": 6561.800375,
-          "input_tokens": 805,
-          "output_tokens": 28
-        },
-        {
-          "category": "account",
-          "latency_ms": 6283.193125,
+          "latency_ms": 6330.568458,
           "input_tokens": 805,
           "output_tokens": 28
         }
@@ -504,19 +312,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6608.112916,
-          "input_tokens": 776,
-          "output_tokens": 36
-        },
-        {
-          "category": "account",
-          "latency_ms": 6416.6455,
-          "input_tokens": 776,
-          "output_tokens": 36
-        },
-        {
-          "category": "account",
-          "latency_ms": 6129.866042,
+          "latency_ms": 6214.94075,
           "input_tokens": 776,
           "output_tokens": 36
         }
@@ -532,19 +328,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 6584.248875,
-          "input_tokens": 767,
-          "output_tokens": 37
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6337.000167,
-          "input_tokens": 767,
-          "output_tokens": 37
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6073.143209,
+          "latency_ms": 6156.034791,
           "input_tokens": 767,
           "output_tokens": 37
         }
@@ -560,19 +344,7 @@
       "votes": [
         {
           "category": "general",
-          "latency_ms": 6538.937625,
-          "input_tokens": 735,
-          "output_tokens": 32
-        },
-        {
-          "category": "general",
-          "latency_ms": 6240.729625,
-          "input_tokens": 735,
-          "output_tokens": 32
-        },
-        {
-          "category": "general",
-          "latency_ms": 5992.066375,
+          "latency_ms": 6083.483334,
           "input_tokens": 735,
           "output_tokens": 32
         }
@@ -588,19 +360,7 @@
       "votes": [
         {
           "category": "general",
-          "latency_ms": 6355.531417,
-          "input_tokens": 734,
-          "output_tokens": 35
-        },
-        {
-          "category": "general",
-          "latency_ms": 6004.705625,
-          "input_tokens": 734,
-          "output_tokens": 35
-        },
-        {
-          "category": "general",
-          "latency_ms": 5825.583792,
+          "latency_ms": 5912.660292,
           "input_tokens": 734,
           "output_tokens": 35
         }
@@ -616,19 +376,7 @@
       "votes": [
         {
           "category": "general",
-          "latency_ms": 6260.570209,
-          "input_tokens": 750,
-          "output_tokens": 34
-        },
-        {
-          "category": "general",
-          "latency_ms": 5884.883083,
-          "input_tokens": 750,
-          "output_tokens": 34
-        },
-        {
-          "category": "general",
-          "latency_ms": 5743.818916,
+          "latency_ms": 5824.504042,
           "input_tokens": 750,
           "output_tokens": 34
         }
@@ -644,19 +392,7 @@
       "votes": [
         {
           "category": "general",
-          "latency_ms": 6529.7395,
-          "input_tokens": 805,
-          "output_tokens": 42
-        },
-        {
-          "category": "general",
-          "latency_ms": 6180.035084,
-          "input_tokens": 805,
-          "output_tokens": 42
-        },
-        {
-          "category": "general",
-          "latency_ms": 5988.759208,
+          "latency_ms": 6071.657334,
           "input_tokens": 805,
           "output_tokens": 42
         }
@@ -672,19 +408,7 @@
       "votes": [
         {
           "category": "general",
-          "latency_ms": 6606.47,
-          "input_tokens": 799,
-          "output_tokens": 37
-        },
-        {
-          "category": "general",
-          "latency_ms": 6261.113709,
-          "input_tokens": 799,
-          "output_tokens": 37
-        },
-        {
-          "category": "general",
-          "latency_ms": 6101.75675,
+          "latency_ms": 6151.422041,
           "input_tokens": 799,
           "output_tokens": 37
         }
@@ -700,19 +424,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 6598.005459,
-          "input_tokens": 729,
-          "output_tokens": 32
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6257.807917,
-          "input_tokens": 729,
-          "output_tokens": 32
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6150.260542,
+          "latency_ms": 6147.296084,
           "input_tokens": 729,
           "output_tokens": 32
         }
@@ -728,19 +440,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6518.122041,
-          "input_tokens": 723,
-          "output_tokens": 38
-        },
-        {
-          "category": "account",
-          "latency_ms": 6209.583458,
-          "input_tokens": 723,
-          "output_tokens": 38
-        },
-        {
-          "category": "account",
-          "latency_ms": 6202.001167,
+          "latency_ms": 6111.987125,
           "input_tokens": 723,
           "output_tokens": 38
         }
@@ -756,19 +456,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 6434.772042,
-          "input_tokens": 713,
-          "output_tokens": 39
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6152.703541,
-          "input_tokens": 713,
-          "output_tokens": 39
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6207.246458,
+          "latency_ms": 6108.860542,
           "input_tokens": 713,
           "output_tokens": 39
         }
@@ -784,19 +472,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6542.718083,
-          "input_tokens": 768,
-          "output_tokens": 41
-        },
-        {
-          "category": "account",
-          "latency_ms": 6328.627042,
-          "input_tokens": 768,
-          "output_tokens": 41
-        },
-        {
-          "category": "account",
-          "latency_ms": 6420.499917,
+          "latency_ms": 6267.615041,
           "input_tokens": 768,
           "output_tokens": 41
         }
@@ -812,19 +488,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 6471.867416,
-          "input_tokens": 758,
-          "output_tokens": 33
-        },
-        {
-          "category": "account",
-          "latency_ms": 6322.192666,
-          "input_tokens": 758,
-          "output_tokens": 33
-        },
-        {
-          "category": "account",
-          "latency_ms": 6442.495625,
+          "latency_ms": 6243.004542,
           "input_tokens": 758,
           "output_tokens": 33
         }
@@ -840,19 +504,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 6065.487167,
-          "input_tokens": 618,
-          "output_tokens": 21
-        },
-        {
-          "category": "billing",
-          "latency_ms": 5991.403583,
-          "input_tokens": 618,
-          "output_tokens": 21
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6113.829542,
+          "latency_ms": 5897.655417,
           "input_tokens": 618,
           "output_tokens": 21
         }
@@ -868,19 +520,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 5491.255708,
-          "input_tokens": 615,
-          "output_tokens": 20
-        },
-        {
-          "category": "technical",
-          "latency_ms": 5452.872041,
-          "input_tokens": 615,
-          "output_tokens": 20
-        },
-        {
-          "category": "technical",
-          "latency_ms": 5631.010416,
+          "latency_ms": 5377.614667,
           "input_tokens": 615,
           "output_tokens": 20
         }
@@ -896,19 +536,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 5030.18125,
-          "input_tokens": 618,
-          "output_tokens": 21
-        },
-        {
-          "category": "account",
-          "latency_ms": 5046.630417,
-          "input_tokens": 618,
-          "output_tokens": 21
-        },
-        {
-          "category": "account",
-          "latency_ms": 5223.295792,
+          "latency_ms": 4960.853583,
           "input_tokens": 618,
           "output_tokens": 21
         }
@@ -924,19 +552,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 5175.633875,
-          "input_tokens": 762,
-          "output_tokens": 39
-        },
-        {
-          "category": "billing",
-          "latency_ms": 5248.985667,
-          "input_tokens": 762,
-          "output_tokens": 39
-        },
-        {
-          "category": "billing",
-          "latency_ms": 5417.441167,
+          "latency_ms": 5152.053917,
           "input_tokens": 762,
           "output_tokens": 39
         }
@@ -952,19 +568,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 5380.169333,
-          "input_tokens": 785,
-          "output_tokens": 46
-        },
-        {
-          "category": "technical",
-          "latency_ms": 5498.315875,
-          "input_tokens": 785,
-          "output_tokens": 46
-        },
-        {
-          "category": "technical",
-          "latency_ms": 5606.357375,
+          "latency_ms": 5367.307167,
           "input_tokens": 785,
           "output_tokens": 46
         }
@@ -980,19 +584,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 5494.111958,
-          "input_tokens": 805,
-          "output_tokens": 40
-        },
-        {
-          "category": "account",
-          "latency_ms": 5654.434875,
-          "input_tokens": 805,
-          "output_tokens": 40
-        },
-        {
-          "category": "account",
-          "latency_ms": 5698.258584,
+          "latency_ms": 5429.716958,
           "input_tokens": 805,
           "output_tokens": 40
         }
@@ -1008,19 +600,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 5280.525583,
-          "input_tokens": 717,
-          "output_tokens": 34
-        },
-        {
-          "category": "billing",
-          "latency_ms": 5473.891416,
-          "input_tokens": 717,
-          "output_tokens": 34
-        },
-        {
-          "category": "billing",
-          "latency_ms": 5488.132042,
+          "latency_ms": 5235.61175,
           "input_tokens": 717,
           "output_tokens": 34
         }
@@ -1036,19 +616,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 5177.28225,
-          "input_tokens": 730,
-          "output_tokens": 33
-        },
-        {
-          "category": "technical",
-          "latency_ms": 5409.058875,
-          "input_tokens": 730,
-          "output_tokens": 33
-        },
-        {
-          "category": "technical",
-          "latency_ms": 5403.688583,
+          "latency_ms": 5161.2095,
           "input_tokens": 730,
           "output_tokens": 33
         }
@@ -1064,19 +632,7 @@
       "votes": [
         {
           "category": "account",
-          "latency_ms": 5550.80725,
-          "input_tokens": 726,
-          "output_tokens": 40
-        },
-        {
-          "category": "account",
-          "latency_ms": 5800.602625,
-          "input_tokens": 726,
-          "output_tokens": 40
-        },
-        {
-          "category": "account",
-          "latency_ms": 5809.420458,
+          "latency_ms": 5545.324209,
           "input_tokens": 726,
           "output_tokens": 40
         }
@@ -1092,19 +648,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 5900.745791,
-          "input_tokens": 822,
-          "output_tokens": 33
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6160.274375,
-          "input_tokens": 822,
-          "output_tokens": 33
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6180.961125,
+          "latency_ms": 5914.669708,
           "input_tokens": 822,
           "output_tokens": 33
         }
@@ -1120,19 +664,7 @@
       "votes": [
         {
           "category": "technical",
-          "latency_ms": 6365.057584,
-          "input_tokens": 796,
-          "output_tokens": 41
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6655.126833,
-          "input_tokens": 796,
-          "output_tokens": 41
-        },
-        {
-          "category": "technical",
-          "latency_ms": 6657.742,
+          "latency_ms": 6406.239,
           "input_tokens": 796,
           "output_tokens": 41
         }
@@ -1148,19 +680,7 @@
       "votes": [
         {
           "category": "billing",
-          "latency_ms": 6320.82425,
-          "input_tokens": 789,
-          "output_tokens": 37
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6638.497042,
-          "input_tokens": 789,
-          "output_tokens": 37
-        },
-        {
-          "category": "billing",
-          "latency_ms": 6593.139792,
+          "latency_ms": 6374.474834,
           "input_tokens": 789,
           "output_tokens": 37
         }
