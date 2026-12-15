@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "suite": {
     "name": "email-triage",
     "version": "3193b88d5820152f257773e35af0ce985b3332525cc02adc4e67be8b0f8cf403"
@@ -11,11 +11,15 @@
     "parameters": {
       "temperature": 0.0
     },
+    "price": {
+      "input_usd_per_mtok": 0.0,
+      "output_usd_per_mtok": 0.0
+    },
     "fingerprint": "ff4061636296c36b68b3c12f18b101aa1aa4b21a2c863794554dd06759aeebdf"
   },
-  "run_id": "7811ed14-56e5-49f5-a2fb-51cd834e340b",
-  "created_at": "2026-12-14T19:44:57.588813Z",
-  "source_commit": "9b3fb150fa350d708c4e7e5359d62f58b31e492c",
+  "run_id": "cfd9d537-3839-48bf-82a7-56402196f14b",
+  "created_at": "2026-12-15T16:44:36.278980Z",
+  "source_commit": "08e459e38aadaf1f78339a61bb480f888390e9db",
   "accuracy": 0.875,
   "categories": {
     "billing": {
@@ -35,286 +39,1132 @@
       "accuracy": 1.0
     }
   },
+  "footprint": {
+    "latency_p50_ms": 6331.0785,
+    "latency_p95_ms": 6994.3001351,
+    "total_tokens": 94932,
+    "estimated_cost_usd": 0.0
+  },
   "cases": [
     {
       "case_id": "billing-001",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 5517.487208,
+          "input_tokens": 780,
+          "output_tokens": 40
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6312.246208,
+          "input_tokens": 780,
+          "output_tokens": 40
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6496.196375,
+          "input_tokens": 780,
+          "output_tokens": 40
+        }
+      ]
     },
     {
       "case_id": "billing-002",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 7711.502875,
+          "input_tokens": 753,
+          "output_tokens": 26
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6368.221709,
+          "input_tokens": 753,
+          "output_tokens": 26
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6393.742208,
+          "input_tokens": 753,
+          "output_tokens": 26
+        }
+      ]
     },
     {
       "case_id": "billing-003",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 6310.883417,
+          "input_tokens": 757,
+          "output_tokens": 36
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6459.995083,
+          "input_tokens": 757,
+          "output_tokens": 36
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6587.578792,
+          "input_tokens": 757,
+          "output_tokens": 36
+        }
+      ]
     },
     {
       "case_id": "billing-004",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 3658.776417,
+          "input_tokens": 786,
+          "output_tokens": 29
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6024.188791,
+          "input_tokens": 786,
+          "output_tokens": 29
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6334.5985,
+          "input_tokens": 786,
+          "output_tokens": 29
+        }
+      ]
     },
     {
       "case_id": "billing-005",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 7096.382875,
+          "input_tokens": 824,
+          "output_tokens": 35
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6471.064583,
+          "input_tokens": 824,
+          "output_tokens": 35
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6554.603709,
+          "input_tokens": 824,
+          "output_tokens": 35
+        }
+      ]
     },
     {
       "case_id": "billing-006",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 8706.032375,
+          "input_tokens": 818,
+          "output_tokens": 46
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6521.45425,
+          "input_tokens": 818,
+          "output_tokens": 46
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6466.649875,
+          "input_tokens": 818,
+          "output_tokens": 46
+        }
+      ]
     },
     {
       "case_id": "technical-001",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 9513.44325,
+          "input_tokens": 765,
+          "output_tokens": 37
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6566.074875,
+          "input_tokens": 765,
+          "output_tokens": 37
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6432.493417,
+          "input_tokens": 765,
+          "output_tokens": 37
+        }
+      ]
     },
     {
       "case_id": "technical-002",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 4598.229416,
+          "input_tokens": 751,
+          "output_tokens": 43
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6062.584875,
+          "input_tokens": 751,
+          "output_tokens": 43
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6333.529958,
+          "input_tokens": 751,
+          "output_tokens": 43
+        }
+      ]
     },
     {
       "case_id": "technical-003",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 6769.162292,
+          "input_tokens": 770,
+          "output_tokens": 43
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6838.513084,
+          "input_tokens": 770,
+          "output_tokens": 43
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6670.08325,
+          "input_tokens": 770,
+          "output_tokens": 43
+        }
+      ]
     },
     {
       "case_id": "technical-004",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 6713.1955,
+          "input_tokens": 781,
+          "output_tokens": 40
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6802.47225,
+          "input_tokens": 781,
+          "output_tokens": 40
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6612.007083,
+          "input_tokens": 781,
+          "output_tokens": 40
+        }
+      ]
     },
     {
       "case_id": "technical-005",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 6613.001333,
+          "input_tokens": 771,
+          "output_tokens": 36
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6695.844917,
+          "input_tokens": 771,
+          "output_tokens": 36
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6521.840959,
+          "input_tokens": 771,
+          "output_tokens": 36
+        }
+      ]
     },
     {
       "case_id": "technical-006",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 6829.358042,
+          "input_tokens": 781,
+          "output_tokens": 44
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6901.072292,
+          "input_tokens": 781,
+          "output_tokens": 44
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6648.935792,
+          "input_tokens": 781,
+          "output_tokens": 44
+        }
+      ]
     },
     {
       "case_id": "account-001",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6943.572375,
+          "input_tokens": 760,
+          "output_tokens": 39
+        },
+        {
+          "category": "account",
+          "latency_ms": 6993.434083,
+          "input_tokens": 760,
+          "output_tokens": 39
+        },
+        {
+          "category": "account",
+          "latency_ms": 6682.511375,
+          "input_tokens": 760,
+          "output_tokens": 39
+        }
+      ]
     },
     {
       "case_id": "account-002",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 7010.755125,
+          "input_tokens": 732,
+          "output_tokens": 32
+        },
+        {
+          "category": "account",
+          "latency_ms": 7024.178959,
+          "input_tokens": 732,
+          "output_tokens": 32
+        },
+        {
+          "category": "account",
+          "latency_ms": 6709.623541,
+          "input_tokens": 732,
+          "output_tokens": 32
+        }
+      ]
     },
     {
       "case_id": "account-003",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6795.2855,
+          "input_tokens": 742,
+          "output_tokens": 33
+        },
+        {
+          "category": "account",
+          "latency_ms": 6744.999625,
+          "input_tokens": 742,
+          "output_tokens": 33
+        },
+        {
+          "category": "account",
+          "latency_ms": 6447.167458,
+          "input_tokens": 742,
+          "output_tokens": 33
+        }
+      ]
     },
     {
       "case_id": "account-004",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6690.531,
+          "input_tokens": 805,
+          "output_tokens": 28
+        },
+        {
+          "category": "account",
+          "latency_ms": 6561.800375,
+          "input_tokens": 805,
+          "output_tokens": 28
+        },
+        {
+          "category": "account",
+          "latency_ms": 6283.193125,
+          "input_tokens": 805,
+          "output_tokens": 28
+        }
+      ]
     },
     {
       "case_id": "account-005",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6608.112916,
+          "input_tokens": 776,
+          "output_tokens": 36
+        },
+        {
+          "category": "account",
+          "latency_ms": 6416.6455,
+          "input_tokens": 776,
+          "output_tokens": 36
+        },
+        {
+          "category": "account",
+          "latency_ms": 6129.866042,
+          "input_tokens": 776,
+          "output_tokens": 36
+        }
+      ]
     },
     {
       "case_id": "account-006",
       "expected_category": "account",
       "predicted_category": "billing",
       "success": false,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 6584.248875,
+          "input_tokens": 767,
+          "output_tokens": 37
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6337.000167,
+          "input_tokens": 767,
+          "output_tokens": 37
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6073.143209,
+          "input_tokens": 767,
+          "output_tokens": 37
+        }
+      ]
     },
     {
       "case_id": "general-001",
       "expected_category": "general",
       "predicted_category": "general",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "general",
+          "latency_ms": 6538.937625,
+          "input_tokens": 735,
+          "output_tokens": 32
+        },
+        {
+          "category": "general",
+          "latency_ms": 6240.729625,
+          "input_tokens": 735,
+          "output_tokens": 32
+        },
+        {
+          "category": "general",
+          "latency_ms": 5992.066375,
+          "input_tokens": 735,
+          "output_tokens": 32
+        }
+      ]
     },
     {
       "case_id": "general-002",
       "expected_category": "general",
       "predicted_category": "general",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "general",
+          "latency_ms": 6355.531417,
+          "input_tokens": 734,
+          "output_tokens": 35
+        },
+        {
+          "category": "general",
+          "latency_ms": 6004.705625,
+          "input_tokens": 734,
+          "output_tokens": 35
+        },
+        {
+          "category": "general",
+          "latency_ms": 5825.583792,
+          "input_tokens": 734,
+          "output_tokens": 35
+        }
+      ]
     },
     {
       "case_id": "general-003",
       "expected_category": "general",
       "predicted_category": "general",
       "success": true,
-      "difficulty": "easy"
+      "flaky": false,
+      "difficulty": "easy",
+      "votes": [
+        {
+          "category": "general",
+          "latency_ms": 6260.570209,
+          "input_tokens": 750,
+          "output_tokens": 34
+        },
+        {
+          "category": "general",
+          "latency_ms": 5884.883083,
+          "input_tokens": 750,
+          "output_tokens": 34
+        },
+        {
+          "category": "general",
+          "latency_ms": 5743.818916,
+          "input_tokens": 750,
+          "output_tokens": 34
+        }
+      ]
     },
     {
       "case_id": "general-004",
       "expected_category": "general",
       "predicted_category": "general",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "general",
+          "latency_ms": 6529.7395,
+          "input_tokens": 805,
+          "output_tokens": 42
+        },
+        {
+          "category": "general",
+          "latency_ms": 6180.035084,
+          "input_tokens": 805,
+          "output_tokens": 42
+        },
+        {
+          "category": "general",
+          "latency_ms": 5988.759208,
+          "input_tokens": 805,
+          "output_tokens": 42
+        }
+      ]
     },
     {
       "case_id": "general-005",
       "expected_category": "general",
       "predicted_category": "general",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "general",
+          "latency_ms": 6606.47,
+          "input_tokens": 799,
+          "output_tokens": 37
+        },
+        {
+          "category": "general",
+          "latency_ms": 6261.113709,
+          "input_tokens": 799,
+          "output_tokens": 37
+        },
+        {
+          "category": "general",
+          "latency_ms": 6101.75675,
+          "input_tokens": 799,
+          "output_tokens": 37
+        }
+      ]
     },
     {
       "case_id": "billing-007",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 6598.005459,
+          "input_tokens": 729,
+          "output_tokens": 32
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6257.807917,
+          "input_tokens": 729,
+          "output_tokens": 32
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6150.260542,
+          "input_tokens": 729,
+          "output_tokens": 32
+        }
+      ]
     },
     {
       "case_id": "account-007",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6518.122041,
+          "input_tokens": 723,
+          "output_tokens": 38
+        },
+        {
+          "category": "account",
+          "latency_ms": 6209.583458,
+          "input_tokens": 723,
+          "output_tokens": 38
+        },
+        {
+          "category": "account",
+          "latency_ms": 6202.001167,
+          "input_tokens": 723,
+          "output_tokens": 38
+        }
+      ]
     },
     {
       "case_id": "account-013",
       "expected_category": "account",
       "predicted_category": "billing",
       "success": false,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 6434.772042,
+          "input_tokens": 713,
+          "output_tokens": 39
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6152.703541,
+          "input_tokens": 713,
+          "output_tokens": 39
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6207.246458,
+          "input_tokens": 713,
+          "output_tokens": 39
+        }
+      ]
     },
     {
       "case_id": "technical-012",
       "expected_category": "technical",
       "predicted_category": "account",
       "success": false,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6542.718083,
+          "input_tokens": 768,
+          "output_tokens": 41
+        },
+        {
+          "category": "account",
+          "latency_ms": 6328.627042,
+          "input_tokens": 768,
+          "output_tokens": 41
+        },
+        {
+          "category": "account",
+          "latency_ms": 6420.499917,
+          "input_tokens": 768,
+          "output_tokens": 41
+        }
+      ]
     },
     {
       "case_id": "technical-007",
       "expected_category": "technical",
       "predicted_category": "account",
       "success": false,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 6471.867416,
+          "input_tokens": 758,
+          "output_tokens": 33
+        },
+        {
+          "category": "account",
+          "latency_ms": 6322.192666,
+          "input_tokens": 758,
+          "output_tokens": 33
+        },
+        {
+          "category": "account",
+          "latency_ms": 6442.495625,
+          "input_tokens": 758,
+          "output_tokens": 33
+        }
+      ]
     },
     {
       "case_id": "billing-009",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 6065.487167,
+          "input_tokens": 618,
+          "output_tokens": 21
+        },
+        {
+          "category": "billing",
+          "latency_ms": 5991.403583,
+          "input_tokens": 618,
+          "output_tokens": 21
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6113.829542,
+          "input_tokens": 618,
+          "output_tokens": 21
+        }
+      ]
     },
     {
       "case_id": "technical-008",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 5491.255708,
+          "input_tokens": 615,
+          "output_tokens": 20
+        },
+        {
+          "category": "technical",
+          "latency_ms": 5452.872041,
+          "input_tokens": 615,
+          "output_tokens": 20
+        },
+        {
+          "category": "technical",
+          "latency_ms": 5631.010416,
+          "input_tokens": 615,
+          "output_tokens": 20
+        }
+      ]
     },
     {
       "case_id": "account-009",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 5030.18125,
+          "input_tokens": 618,
+          "output_tokens": 21
+        },
+        {
+          "category": "account",
+          "latency_ms": 5046.630417,
+          "input_tokens": 618,
+          "output_tokens": 21
+        },
+        {
+          "category": "account",
+          "latency_ms": 5223.295792,
+          "input_tokens": 618,
+          "output_tokens": 21
+        }
+      ]
     },
     {
       "case_id": "billing-010",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 5175.633875,
+          "input_tokens": 762,
+          "output_tokens": 39
+        },
+        {
+          "category": "billing",
+          "latency_ms": 5248.985667,
+          "input_tokens": 762,
+          "output_tokens": 39
+        },
+        {
+          "category": "billing",
+          "latency_ms": 5417.441167,
+          "input_tokens": 762,
+          "output_tokens": 39
+        }
+      ]
     },
     {
       "case_id": "technical-009",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 5380.169333,
+          "input_tokens": 785,
+          "output_tokens": 46
+        },
+        {
+          "category": "technical",
+          "latency_ms": 5498.315875,
+          "input_tokens": 785,
+          "output_tokens": 46
+        },
+        {
+          "category": "technical",
+          "latency_ms": 5606.357375,
+          "input_tokens": 785,
+          "output_tokens": 46
+        }
+      ]
     },
     {
       "case_id": "account-010",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 5494.111958,
+          "input_tokens": 805,
+          "output_tokens": 40
+        },
+        {
+          "category": "account",
+          "latency_ms": 5654.434875,
+          "input_tokens": 805,
+          "output_tokens": 40
+        },
+        {
+          "category": "account",
+          "latency_ms": 5698.258584,
+          "input_tokens": 805,
+          "output_tokens": 40
+        }
+      ]
     },
     {
       "case_id": "billing-011",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 5280.525583,
+          "input_tokens": 717,
+          "output_tokens": 34
+        },
+        {
+          "category": "billing",
+          "latency_ms": 5473.891416,
+          "input_tokens": 717,
+          "output_tokens": 34
+        },
+        {
+          "category": "billing",
+          "latency_ms": 5488.132042,
+          "input_tokens": 717,
+          "output_tokens": 34
+        }
+      ]
     },
     {
       "case_id": "technical-010",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 5177.28225,
+          "input_tokens": 730,
+          "output_tokens": 33
+        },
+        {
+          "category": "technical",
+          "latency_ms": 5409.058875,
+          "input_tokens": 730,
+          "output_tokens": 33
+        },
+        {
+          "category": "technical",
+          "latency_ms": 5403.688583,
+          "input_tokens": 730,
+          "output_tokens": 33
+        }
+      ]
     },
     {
       "case_id": "account-011",
       "expected_category": "account",
       "predicted_category": "account",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "account",
+          "latency_ms": 5550.80725,
+          "input_tokens": 726,
+          "output_tokens": 40
+        },
+        {
+          "category": "account",
+          "latency_ms": 5800.602625,
+          "input_tokens": 726,
+          "output_tokens": 40
+        },
+        {
+          "category": "account",
+          "latency_ms": 5809.420458,
+          "input_tokens": 726,
+          "output_tokens": 40
+        }
+      ]
     },
     {
       "case_id": "billing-012",
       "expected_category": "billing",
       "predicted_category": "billing",
       "success": true,
-      "difficulty": "medium"
+      "flaky": false,
+      "difficulty": "medium",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 5900.745791,
+          "input_tokens": 822,
+          "output_tokens": 33
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6160.274375,
+          "input_tokens": 822,
+          "output_tokens": 33
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6180.961125,
+          "input_tokens": 822,
+          "output_tokens": 33
+        }
+      ]
     },
     {
       "case_id": "technical-011",
       "expected_category": "technical",
       "predicted_category": "technical",
       "success": true,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "technical",
+          "latency_ms": 6365.057584,
+          "input_tokens": 796,
+          "output_tokens": 41
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6655.126833,
+          "input_tokens": 796,
+          "output_tokens": 41
+        },
+        {
+          "category": "technical",
+          "latency_ms": 6657.742,
+          "input_tokens": 796,
+          "output_tokens": 41
+        }
+      ]
     },
     {
       "case_id": "account-012",
       "expected_category": "account",
       "predicted_category": "billing",
       "success": false,
-      "difficulty": "hard"
+      "flaky": false,
+      "difficulty": "hard",
+      "votes": [
+        {
+          "category": "billing",
+          "latency_ms": 6320.82425,
+          "input_tokens": 789,
+          "output_tokens": 37
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6638.497042,
+          "input_tokens": 789,
+          "output_tokens": 37
+        },
+        {
+          "category": "billing",
+          "latency_ms": 6593.139792,
+          "input_tokens": 789,
+          "output_tokens": 37
+        }
+      ]
     }
   ]
 }
