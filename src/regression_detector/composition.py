@@ -44,7 +44,9 @@ def make_variant_client(settings: Settings, variant: Variant, transport: httpx2.
 
 def make_suite_gate(settings: Settings, transport: httpx2.AsyncBaseTransport | None = None) -> SuiteGate:
     """A gate for Suites, which builds each Variant's LLM client once it has read the Variant."""
-    return SuiteGate(lambda variant: make_variant_client(settings, variant, transport=transport))
+    return SuiteGate(
+        lambda variant: make_variant_client(settings, variant, transport=transport), concurrency=settings.llm.concurrency
+    )
 
 
 def make_judge_client(settings: Settings, transport: httpx2.AsyncBaseTransport | None = None) -> LLMClient:

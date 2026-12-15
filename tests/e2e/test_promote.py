@@ -36,8 +36,8 @@ def test_the_promoted_baseline_keeps_its_footprint_for_the_next_gate_to_compare(
     run_cli("promote", "email-triage", "--run", RUN_FILE)
     second = gate()
 
-    assert re.search(r"Tokens\s+1,200\s+1,200\s+\+0", second.stdout)
-    assert re.search(r"Estimated cost\s+\$0\.2160\s+\$0\.2160\s+\+\$0\.0000", second.stdout)
+    assert re.search(r"Tokens\s+3,600\s+3,600\s+\+0", second.stdout)
+    assert re.search(r"Estimated cost\s+\$0\.6480\s+\$0\.6480\s+\+\$0\.0000", second.stdout)
 
 
 def test_a_run_of_an_older_suite_version_is_refused(email_triage, ollama, gate, run_cli):

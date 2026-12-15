@@ -51,6 +51,8 @@ class LLMSettings(_Group):
     # Needed only by a Variant whose provider is anthropic
     anthropic_api_key: SecretStr | None = None
     timeout_seconds: float = Field(default=120, gt=0)
+    # The most calls a Run has in flight at once, counting every repeat of every case
+    concurrency: int = Field(default=8, ge=1)
 
     @field_validator("ollama_host", mode="before")
     @classmethod

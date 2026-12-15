@@ -63,9 +63,9 @@ def test_the_usage_anthropic_reports_makes_the_candidate_runs_footprint(on_anthr
 
     document = json.loads(gate("--format", "json").stdout)
 
-    # 8 calls of 140 input and 45 output tokens, at $0.10 and $0.50 per million
-    assert document["candidate"]["footprint"]["total_tokens"] == 1480
-    assert document["candidate"]["footprint"]["estimated_cost_usd"] == pytest.approx(0.000292)
+    # 8 cases, 3 repeats each: 24 calls of 140 input and 45 output tokens, at $0.10 and $0.50 per million
+    assert document["candidate"]["footprint"]["total_tokens"] == 4440
+    assert document["candidate"]["footprint"]["estimated_cost_usd"] == pytest.approx(0.000876)
 
 
 # --- 2: usage error ----------------------------------------------------------
@@ -95,8 +95,9 @@ def test_a_temperature_on_anthropic_is_a_usage_error_before_any_call(on_anthropi
 
 
 @pytest.fixture
-def gate_without_history(on_anthropic, run_cli):
-    """gate email-triage without Run history: only the first case is scripted, and its failure stops the Run."""
+def gate_without_history(on_anthropic, anthropic, run_cli):
+    """gate email-triage without Run history, every case answered right: each test breaks the first, which stops the Run."""
+    classify(on_anthropic, anthropic)
     return lambda: run_cli("gate", "email-triage", "--no-history")
 
 

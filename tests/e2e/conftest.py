@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import cycle
 from pathlib import Path
 
 import pytest
@@ -163,27 +164,44 @@ class SuiteDirectory:
         """Declare a Price in the Suite's variant.yaml, in USD per million input and output tokens."""
         (self.directory / "variant.yaml").write_text(variant_yaml(price=price))
 
+    def add_cases(self, count: int) -> None:
+        """Append `count` cases to the Golden dataset, the categories in turn."""
+        added = [_case(f"extra-{number:03}", category) for number, category in zip(range(1, count + 1), cycle(Category))]
+        with (self.directory / "golden_dataset.jsonl").open("a") as dataset:
+            dataset.writelines(case.model_dump_json() + "\n" for case in added)
+        self.cases.extend(added)
+
     def baseline(
-        self, predicted: dict[str, Category] | None = None, variant: Path | None = None, call: CallStats | None = None
+        self,
+        predicted: dict[str, Category | tuple[Category, ...]] | None = None,
+        variant: Path | None = None,
+        call: CallStats | None = None,
     ) -> Path:
-        """Write the Suite's Baseline: a Run of `variant`, the Suite's own by default, that predicted
-        `predicted[case_id]` for each case, every case right by default. Every call measured `call`;
-        without it, the calls measured nothing."""
-        predicted = predicted or self.all_correct()
+        """Write the Suite's Baseline: a Run of `variant`, the Suite's own by default, whose repeats of each
+        case all voted `predicted[case_id]`, every case right by default; a tuple is each repeat's vote in
+        turn. Every call measured `call`; without it, the calls measured nothing."""
+        suite = load_suite(self.directory)
+        predicted = {**self.all_correct(), **(predicted or {})}
         # CallStats names its figures as a vote records them
         measured = call.model_dump() if call is not None else {}
+
+        def votes(case_id: str) -> tuple[Vote, ...]:
+            voted = predicted[case_id]
+            categories = voted if isinstance(voted, tuple) else (voted,) * suite.repeats
+            return tuple(Vote(category=category, **measured) for category in categories)
+
         record = RunRecord(
             run_id=uuid.uuid4(),
             created_at=datetime(2026, 1, 1, tzinfo=UTC),
             source_commit="baseline-commit",
-            suite=SuiteRecord.of(load_suite(self.directory)),
+            suite=SuiteRecord.of(suite),
             variant=VariantRecord.of(load_variant(variant or self.directory / "variant.yaml")),
             cases=tuple(
                 CaseOutcome(
                     case_id=case.id,
                     expected_category=case.expected_category,
                     difficulty=case.difficulty,
-                    votes=(Vote(category=predicted[case.id], **measured),),
+                    votes=votes(case.id),
                 )
                 for case in self.cases
             ),
@@ -197,7 +215,7 @@ class SuiteDirectory:
         document = json.loads(self.baseline(call=CallStats(latency_ms=200, input_tokens=100, output_tokens=20)).read_text())
         document["schema_version"] = 1
         for case in document["cases"]:
-            [vote] = case.pop("votes")
+            vote = case.pop("votes")[0]
             del case["flaky"], vote["category"]
             case.update(vote)
         self.baseline_file.write_text(json.dumps(document, indent=2))
@@ -219,25 +237,25 @@ def classify(
         provider.classifies(case.email, category)
 
 
+def _case(case_id: str, category: Category) -> DatasetCase:
+    return DatasetCase(
+        id=case_id,
+        email=f"Email {case_id} about {category}.",
+        expected_category=category,
+        expected_summary=f"The customer writes about {category}.",
+        difficulty=Difficulty.EASY,
+    )
+
+
 @pytest.fixture
 def email_triage(tmp_path: Path) -> SuiteDirectory:
-    """A Suite of eight cases, two per category, with the default thresholds and a Variant on Ollama.
+    """A Suite of eight cases, two per category, with the default thresholds and repeats, and a Variant on Ollama.
 
     One Regression is 12.5 points overall and 50 in its category.
     """
     directory = tmp_path / "suites" / "email-triage"
     (directory / "prompts").mkdir(parents=True)
-    cases = [
-        DatasetCase(
-            id=f"{category}-00{number}",
-            email=f"Email {number} about {category}.",
-            expected_category=category,
-            expected_summary=f"The customer writes about {category}.",
-            difficulty=Difficulty.EASY,
-        )
-        for category in Category
-        for number in (1, 2)
-    ]
+    cases = [_case(f"{category}-00{number}", category) for category in Category for number in (1, 2)]
     (directory / "suite.yaml").write_text(SUITE_YAML)
     (directory / "golden_dataset.jsonl").write_text("".join(case.model_dump_json() + "\n" for case in cases))
     (directory / "prompts" / "classifier_v1.yaml").write_text(

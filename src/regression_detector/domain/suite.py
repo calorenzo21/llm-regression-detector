@@ -55,6 +55,8 @@ class Suite(BaseModel):
     categories: tuple[Category, ...]
     scorers: Scorers
     thresholds: Thresholds
+    # How many times every Run executes each case, each repeat a vote for its category (ADR-0003)
+    repeats: int = Field(default=3, ge=1)
     golden_dataset: Dataset
 
     @model_validator(mode="after")
@@ -76,9 +78,9 @@ class Suite(BaseModel):
     def version(self) -> str:
         """The hash of what the Suite measures: its Golden dataset and its Scorers.
 
-        The thresholds are left out, so tuning the gate keeps the Baseline
-        comparable. The cases are sorted by id, so reordering the lines of the
-        Golden dataset changes nothing.
+        The thresholds and the repeats are left out, so tuning the gate keeps
+        the Baseline comparable. The cases are sorted by id, so reordering the
+        lines of the Golden dataset changes nothing.
         """
         return _digest(
             {

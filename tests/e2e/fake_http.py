@@ -45,6 +45,9 @@ class FakeOllama:
 
     def __init__(self) -> None:
         self.chats: list[dict[str, Any]] = []
+        # The most chats it was ever answering at once
+        self.most_in_flight = 0
+        self._in_flight = 0
         self._classifications: dict[str, _Reply] = {}
         self._verdicts: dict[str, _Reply] = {}
 
@@ -97,7 +100,12 @@ class FakeOllama:
 
         if reply is None:
             pytest.fail(f"Unscripted Ollama chat for schema {sorted(requested)}: {last_message[:80]!r}")
-        await asyncio.sleep(reply.delay_seconds)
+        self._in_flight += 1
+        self.most_in_flight = max(self.most_in_flight, self._in_flight)
+        try:
+            await asyncio.sleep(reply.delay_seconds)
+        finally:
+            self._in_flight -= 1
         if reply.error is not None:
             raise reply.error
         if reply.proxy_body is not None:
