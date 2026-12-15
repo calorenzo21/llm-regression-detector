@@ -165,11 +165,29 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 `gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, contra
 `suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
 reportes como artifact, comenta el PR y **falla el job con cualquier salida distinta de 0**:
-crítico, Promotion requerida o error de infraestructura. Lint y tests corren aparte, en `ci.yml`.
+crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
+aparte, en `ci.yml`.
 
 La Variant corre en Anthropic con el secret `ANTHROPIC_API_KEY` del repo, que solo recibe el paso del gate,
 como `LLM__ANTHROPIC_API_KEY`. Sin el secret (aún no añadido, o un PR desde un fork) el job no hace ningún Run:
 lo avisa con un warning y en el comentario del PR, y pasa, porque no decidió nada.
 
-Docker: `docker build -t regression-detector .` — el modelo NO va dentro de la imagen;
-se conecta a un Ollama externo vía `LLM__OLLAMA_HOST`, o a Anthropic con `LLM__ANTHROPIC_API_KEY`.
+Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
+ni secretos: las Suites se montan en `/app/suites` y la key se pasa al correr (`-e LLM__ANTHROPIC_API_KEY`, sin
+valor, toma la del shell). En Linux con un uid distinto de 1000, añade `--user "$(id -u):$(id -g)"`.
+
+```bash
+docker build -t regression-detector .
+mkdir -p reports
+docker run --rm -e LLM__ANTHROPIC_API_KEY -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
+  regression-detector gate email-triage --no-history
+```
+
+`compose.yaml` añade Postgres para el historial de runs: cada `docker compose run` del detector espera a Postgres
+y aplica `db upgrade` antes del comando. La key sale del shell o del `.env` del repo.
+
+```bash
+docker compose run --rm detector gate email-triage             # db upgrade y luego gate; el Run queda en Postgres
+docker compose run --rm detector history
+docker compose down                                            # con -v borra también el historial
+```

@@ -1,6 +1,6 @@
-# Lint and tests on every pull request, whatever paths it touches, so both
-# checks always report. The jobs call the Makefile targets, so CI runs the
-# same commands as a local `make lint typecheck test`.
+# Lint, tests and the Docker image on every pull request, whatever paths it
+# touches, so every check always reports. Lint and tests call the Makefile
+# targets, so CI runs the same commands as a local `make lint typecheck test`.
 name: ci
 
 on:
@@ -34,3 +34,17 @@ jobs:
       - run: uv sync
       - name: Pytest and the coverage floor
         run: make test
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t regression-detector .
+      - name: The image runs as a non-root user and holds no Suite
+        run: |
+          test "$(docker run --rm --entrypoint id regression-detector -u)" != 0
+          docker run --rm --entrypoint sh regression-detector -c '! test -e /app/suites'
+      - name: Compose applies the migrations to Postgres and reads Run history
+        # history calls no LLM, so no API key is needed
+        run: docker compose run --rm detector history

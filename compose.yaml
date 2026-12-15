@@ -1,0 +1,62 @@
+# The detector with Postgres for Run history. Running the detector starts
+# Postgres, waits until it accepts connections and applies the migrations Run
+# history is missing, then runs the command:
+#
+#   mkdir -p reports
+#   docker compose run --rm detector gate email-triage
+#   docker compose run --rm detector history
+#   docker compose down      # stops Postgres and keeps Run history; `down -v` deletes it
+#
+# The Suites are mounted read-only from ./suites and the reports land in
+# ./reports. LLM__ANTHROPIC_API_KEY comes from the shell that runs compose, or
+# from the repo's .env, which git ignores; never from this file.
+#
+# The image is built from this repo the first time and never pulled, since no
+# registry has it. After changing the code, rebuild it with `docker compose build`.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # No port is published: only the containers on compose's network reach Postgres
+      POSTGRES_USER: detector
+      POSTGRES_PASSWORD: detector
+      POSTGRES_DB: run_history
+    volumes:
+      - run-history:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=detector", "--dbname=run_history"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # `db upgrade`, then it exits. It shares the detector's image, which compose builds once.
+  migrate:
+    build: .
+    image: regression-detector
+    pull_policy: never
+    command: ["db", "upgrade"]
+    environment:
+      DB__URL: &db-url postgresql+psycopg://detector:detector@postgres:5432/run_history
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  detector:
+    build: .
+    image: regression-detector
+    pull_policy: never
+    environment:
+      DB__URL: *db-url
+      # Without a value: each takes the shell's or .env's value, and stays unset when neither has one
+      LLM__ANTHROPIC_API_KEY:
+      LLM__OLLAMA_HOST:
+    volumes:
+      - ./suites:/app/suites:ro
+      - ./reports:/app/reports
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  run-history:
