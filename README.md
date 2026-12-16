@@ -62,6 +62,15 @@ escribe `promote`:
    el Baseline describa siempre la Variant que shipea main.
 3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
 
+El Baseline de email-triage sale de un Run de CI, para que el Footprint del comentario del PR compare
+latencias en el mismo hardware (en local salen ~30 s más bajas por llamada). Para promover uno, descarga
+el artifact `eval-report` del job y pásale su JSON a `promote`:
+
+```bash
+gh run download <run-id> -n eval-report -D /tmp/eval-report
+uv run regression-detector promote email-triage --run /tmp/eval-report/email-triage.json
+```
+
 `baseline.json` lleva la versión de su schema. Un Baseline de otro schema (por ejemplo, uno promovido
 antes de los repeats) no se compara: `gate` sale con `3` hasta que se promueve un Run nuevo.
 
