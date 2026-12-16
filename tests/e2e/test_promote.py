@@ -78,6 +78,18 @@ def test_a_run_of_a_variant_the_suite_does_not_declare_is_refused(email_triage, 
     assert not email_triage.baseline_file.exists()
 
 
+def test_a_run_file_from_before_incomplete_runs_is_promoted_as_complete(email_triage, ollama, gate, run_cli):
+    classify(email_triage, ollama)
+    gate()
+    report = json.loads(Path(RUN_FILE).read_text())
+    del report["candidate"]["complete"]
+    Path(RUN_FILE).write_text(json.dumps(report))
+
+    result = run_cli("promote", "email-triage", "--run", RUN_FILE)
+
+    assert result.exit_code == 0
+
+
 def test_a_run_file_that_does_not_exist_is_a_usage_error(email_triage, run_cli):
     result = run_cli("promote", "email-triage", "--run", "reports/nowhere.json")
 

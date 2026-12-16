@@ -52,7 +52,7 @@ class PromoteExit(IntEnum):
 
     # The Candidate run is the Suite's Baseline now
     PROMOTED = 0
-    # The Run is stale, of another Variant than the declared one, or critical: the Baseline file is unchanged
+    # The Run is incomplete, stale, of another Variant than the declared one, or critical: the Baseline file is unchanged
     REFUSED = 1
     # A bad Run file, Suite or settings
     USAGE_ERROR = GateExit.USAGE_ERROR
@@ -163,9 +163,9 @@ def promote(
 ) -> None:
     """Make the Candidate run in a gate's JSON report the Suite's Baseline: the only way its baseline.json changes.
 
-    Exits 0 when the Run is promoted; 1 when it is refused for being stale, of
-    another Variant than variant.yaml's, or critical; 2 on a usage error and 4
-    on any other error.
+    Exits 0 when the Run is promoted; 1 when it is refused for being
+    incomplete, stale, of another Variant than variant.yaml's, or critical; 2
+    on a usage error and 4 on any other error.
     """
     with _invocation(
         ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=PromoteExit.INFRASTRUCTURE_ERROR

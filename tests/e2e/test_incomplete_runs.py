@@ -108,3 +108,16 @@ def test_drift_leaves_out_incomplete_runs(email_triage, ollama, gate, run_cli, m
 
     assert result.exit_code == 0
     assert "the moving average of the last 1 Runs is 100.00%" in result.stdout
+
+
+def test_promote_refuses_an_incomplete_run_and_leaves_the_baseline_alone(stalled, gate, run_cli):
+    baseline = stalled.baseline_file.read_text()
+    gate()
+
+    result = run_cli("promote", "email-triage", "--run", str(REPORT))
+    as_json = run_cli("promote", "email-triage", "--run", str(REPORT), "--format", "json")
+
+    assert result.exit_code == 1
+    assert "Promotion refused: the Run is incomplete" in result.stdout
+    assert json.loads(as_json.stdout)["refusal"] == "incomplete"
+    assert stalled.baseline_file.read_text() == baseline

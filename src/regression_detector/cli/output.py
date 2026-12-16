@@ -397,6 +397,11 @@ def _promotion_required(summary: SuiteGateSummary) -> str:
 def _promotion_refused(summary: PromotionSummary, refusal: PromotionRefusal) -> str:
     """Why the Candidate run can't become the Baseline, in words."""
     match refusal:
+        case PromotionRefusal.INCOMPLETE:
+            why = (
+                f"the Run is incomplete: a provider failure stopped it with {len(summary.candidate.cases)} cases scored, "
+                "so no gate decided on it. Gate the Suite again and promote that Run."
+            )
         case PromotionRefusal.STALE:
             why = (
                 f"the Run is stale: the Suite version changed since it ran ({summary.candidate.suite.version[:12]} → "
