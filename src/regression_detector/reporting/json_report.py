@@ -33,6 +33,10 @@ def _comparison(comparison: BaselineComparison) -> dict[str, Any]:
         "baseline_accuracy": diff.baseline_accuracy,
         "candidate_accuracy": diff.candidate_accuracy,
         "accuracy_delta": diff.global_delta,
+        # Over the cases the Judge scored in each Run; None for a Run it scored none of, or a Suite without a Judge
+        "baseline_judge_mean": diff.baseline_judge_mean,
+        "candidate_judge_mean": diff.candidate_judge_mean,
+        "judge_mean_delta": diff.judge_mean_delta,
         "categories": {
             category: {
                 "cases": scores.cases,

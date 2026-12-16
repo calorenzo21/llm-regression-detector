@@ -19,11 +19,11 @@ ENV_FILE = ".env"
 
 # Variables read before the settings had groups, and the names that replaced them
 RENAMED_VARIABLES = {
-    "OLLAMA_MODEL": "LLM__MODEL",
     "OLLAMA_HOST": "LLM__OLLAMA_HOST",
-    "JUDGE_MODEL": "JUDGE__MODEL",
     "SLACK_WEBHOOK_URL": "SLACK__WEBHOOK_URL",
 }
+# Variables that named a model, which a Suite's files declare now: the Variant's in variant.yaml, the Judge's in suite.yaml
+MODEL_VARIABLES = ("OLLAMA_MODEL", "LLM__MODEL", "JUDGE_MODEL", "JUDGE__MODEL")
 
 
 def _drop_empty(data: Any) -> Any:
@@ -43,19 +43,19 @@ class _Group(BaseModel):
 
 
 class LLMSettings(_Group):
-    """The LLM that runs the classifier."""
+    """The providers the Variant and the Judge run on, and the Variant's calls. Their models are declared in the Suite's
+    files: the Variant's in variant.yaml, the Judge's in suite.yaml."""
 
-    # The Judge's model when JUDGE__MODEL is empty: the classifier runs on the model its Variant declares
-    model: str = "qwen2.5:7b"
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
-    # Needed only by a Variant whose provider is anthropic
+    # Needed only by a Variant or a Judge whose provider is anthropic
     anthropic_api_key: SecretStr | None = None
+    # How long one of the Variant's calls may take
     timeout_seconds: float = Field(default=120, gt=0)
-    # The most calls a Run has in flight at once, counting every repeat of every case
+    # The most of the Variant's calls a Run has in flight at once, counting every repeat of every case
     concurrency: int = Field(default=8, ge=1)
-    # A call that failed for a reason that may pass (a timeout, a dropped connection, HTTP 408, 429 or 5xx) is made
-    # again up to this many times, waiting a backoff that starts at the base delay and doubles up to the cap. A
-    # provider's Retry-After replaces the backoff; one longer than the cap stops the retries.
+    # A call of the Variant's or the Judge's that failed for a reason that may pass (a timeout, a dropped connection,
+    # HTTP 408, 429 or 5xx) is made again up to this many times, waiting a backoff that starts at the base delay and
+    # doubles up to the cap. A provider's Retry-After replaces the backoff; one longer than the cap stops the retries.
     max_retries: int = Field(default=3, ge=0)
     retry_base_delay_seconds: float = Field(default=1, ge=0)
     retry_max_delay_seconds: float = Field(default=60, ge=0)
@@ -70,10 +70,12 @@ class LLMSettings(_Group):
 
 
 class JudgeSettings(_Group):
-    """The Judge's own knobs. It runs on the LLM group's provider."""
+    """The Judge's runtime knobs. Its provider and model are what the Suite measures with, so suite.yaml declares them."""
 
-    model: str | None = None
+    # How long one of the Judge's calls may take
     timeout_seconds: float = Field(default=120, gt=0)
+    # The most of the Judge's calls a Run has in flight at once, apart from the Variant's
+    concurrency: int = Field(default=8, ge=1)
 
 
 # The URL schemes whose drivers are installed: SQLite's built-in one, and psycopg 3
@@ -140,12 +142,15 @@ def get_settings() -> Settings:
     return Settings()
 
 
-def renamed_variables_in_use() -> dict[str, str]:
-    """Each renamed variable still set in the environment or .env, mapped to its new name.
+def variables_no_longer_read() -> dict[str, str]:
+    """Each variable no longer read that is still set in the environment or .env, mapped to what replaced it.
 
-    Settings ignores the old names, so an upgraded .env would otherwise fall
-    back to the defaults without a word.
+    Settings ignores them, so an upgraded .env would otherwise fall back to the
+    defaults, or lose a model it named, without a word.
     """
     values = {**dotenv_values(ENV_FILE), **os.environ}
     present = {name.upper() for name, value in values.items() if value}
-    return {old: new for old, new in RENAMED_VARIABLES.items() if old in present}
+    replaced = {old: f"set {new} instead" for old, new in RENAMED_VARIABLES.items()} | dict.fromkeys(
+        MODEL_VARIABLES, "a Suite declares its Variant's model in variant.yaml, and its Judge's provider and model in suite.yaml"
+    )
+    return {name: replacement for name, replacement in replaced.items() if name in present}

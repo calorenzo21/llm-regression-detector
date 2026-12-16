@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from regression_detector.domain.models import Category, Dataset, DatasetCase, Difficulty, Example, Price, PromptConfig
-from regression_detector.domain.suite import Parameters, Provider, Scorers, Suite, Thresholds, Variant
+from regression_detector.domain.suite import JudgeScorer, Parameters, Provider, Scorers, Suite, Thresholds, Variant
 
 B, T = Category.BILLING, Category.TECHNICAL
 
@@ -23,11 +23,19 @@ def _case(case_id: str, category: Category, summary: str = "The customer asks fo
 CASES = [_case("b-001", B), _case("t-001", T)]
 
 
-def _suite(cases: list[DatasetCase] = CASES, thresholds: Thresholds | None = None, repeats: int = 3) -> Suite:
+JUDGE = JudgeScorer(provider=Provider.ANTHROPIC, model="claude-sonnet-5-5", rubric="Grade the summary from 1 to 5.")
+
+
+def _suite(
+    cases: list[DatasetCase] = CASES,
+    thresholds: Thresholds | None = None,
+    repeats: int = 3,
+    judge: JudgeScorer | None = None,
+) -> Suite:
     return Suite(
         name="email-triage",
         categories=(B, T),
-        scorers=Scorers(),
+        scorers=Scorers(judge=judge),
         thresholds=thresholds or Thresholds(),
         repeats=repeats,
         golden_dataset=Dataset(hash="file-hash", cases=cases),
@@ -38,6 +46,12 @@ def test_changing_a_threshold_keeps_the_suite_version():
     tuned = _suite(thresholds=Thresholds(warning=1, critical=5, category_collapse=40))
 
     assert tuned.version == _suite().version
+
+
+def test_changing_the_judge_thresholds_keeps_the_suite_version():
+    tuned = _suite(thresholds=Thresholds(judge_mean_warning=0.5, judge_mean_critical=1), judge=JUDGE)
+
+    assert tuned.version == _suite(judge=JUDGE).version
 
 
 def test_changing_the_repeats_keeps_the_suite_version():
@@ -58,6 +72,30 @@ def test_adding_a_case_changes_the_suite_version():
 
 def test_the_order_of_the_cases_in_the_file_leaves_the_suite_version_alone():
     assert _suite(cases=list(reversed(CASES))).version == _suite().version
+
+
+def test_declaring_a_judge_changes_the_suite_version():
+    assert _suite(judge=JUDGE).version != _suite().version
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        JudgeScorer(provider=Provider.ANTHROPIC, model="claude-sonnet-5-5", rubric="Grade the summary from 1 to 10."),
+        JudgeScorer(provider=Provider.OLLAMA, model="claude-sonnet-5-5", rubric="Grade the summary from 1 to 5."),
+        JudgeScorer(provider=Provider.ANTHROPIC, model="claude-opus-5-5", rubric="Grade the summary from 1 to 5."),
+    ],
+    ids=["rubric", "provider", "model"],
+)
+def test_changing_the_judges_rubric_provider_or_model_changes_the_suite_version(changed):
+    """Another Judge's scores don't compare with the Baseline's, so its Suite version differs."""
+    assert _suite(judge=changed).version != _suite(judge=JUDGE).version
+
+
+def test_the_judge_runs_on_claude_sonnet_unless_the_suite_says_otherwise():
+    judge = JudgeScorer(rubric="Grade the summary from 1 to 5.")
+
+    assert (judge.provider, judge.model) == (Provider.ANTHROPIC, "claude-sonnet-5-5")
 
 
 def _prompt(system_prompt: str = "Classify the support email.", version: int = 1) -> PromptConfig:

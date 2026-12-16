@@ -61,10 +61,13 @@ class FakeOllama:
             _Reply(content=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds)
         )
 
-    def classifies_in_turn(self, email: str, categories: Sequence[str]) -> None:
-        """Classify `email` as each of `categories` in turn, starting over after the last, each with its own summary."""
+    def classifies_in_turn(self, email: str, categories: Sequence[str], summaries: Sequence[str] | None = None) -> None:
+        """Classify `email` as each of `categories` in turn, starting over after the last, each with its own summary:
+        the one in `summaries` at its position, or one naming its category."""
+        summaries = summaries or [f"Summarised as {category}." for category in categories]
         replies = [
-            _Reply(content=json.dumps({"category": category, "summary": f"Summarised as {category}."})) for category in categories
+            _Reply(content=json.dumps({"category": category, "summary": summary}))
+            for category, summary in zip(categories, summaries, strict=True)
         ]
         self._classifications[email] = cycle(replies)
 
@@ -184,18 +187,24 @@ class _Message:
 
 
 class FakeAnthropic:
-    """Anthropic's Messages API, answering only the classifications a test scripted.
+    """Anthropic's Messages API, answering only the classifications and the Judge's verdicts a test scripted.
 
-    Like the real API, it refuses a request without its API key, one with a
-    system prompt among the messages, and one with a sampling parameter, which
-    Claude Haiku 5.5 doesn't accept. Every message starts with a thinking
-    block, as a model with adaptive thinking answers.
+    A message is told apart by the output schema it requests: the classifier
+    asks for a category, the Judge for a score. Like the real API, it refuses
+    a request without its API key, one with a system prompt among the
+    messages, and one with a sampling parameter, which Claude Haiku 5.5 doesn't
+    accept. Every message starts with a thinking block, as a model with
+    adaptive thinking answers.
     """
 
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
         self.requests: list[dict[str, Any]] = []
+        # The most messages it was ever answering at once
+        self.most_in_flight = 0
+        self._in_flight = 0
         self._classifications: dict[str, Iterator[_Message]] = {}
+        self._verdicts: dict[str, Iterator[_Message]] = {}
 
     def classifies(self, email: str, category: str, summary: str = "A one-line summary.", after_seconds: float = 0) -> None:
         self._classifications[email] = repeat(
@@ -247,6 +256,30 @@ class FakeAnthropic:
         """Send `reply` `times` times before the replies scripted for `email`."""
         self._classifications[email] = chain(repeat(reply, times), self._classifications[email])
 
+    def judges(self, summary: str, score: int, after_seconds: float = 0) -> None:
+        """Grade every Judge message about `summary` with `score`."""
+        verdict = json.dumps({"score": score, "reasoning": "Scripted verdict."})
+        self._verdicts[summary] = repeat(_Message(text=verdict, delay_seconds=after_seconds))
+
+    def answers_verdict(self, summary: str, text: str) -> None:
+        """Answer every Judge message about `summary` with raw text, valid or not."""
+        self._verdicts[summary] = repeat(_Message(text=text))
+
+    def fails_verdict(self, summary: str, status: int) -> None:
+        """Answer every Judge message about `summary` with HTTP `status`."""
+        self._verdicts[summary] = repeat(
+            _Message(text=f"scripted HTTP {status}", status=status, error_type=_ERROR_TYPES.get(status, "api_error"))
+        )
+
+    def stalls_verdict(self, summary: str, seconds: float, times: int = 1) -> None:
+        """Take `seconds` to answer the Judge about `summary` `times` times, then answer as it was scripted."""
+        self._verdicts[summary] = chain(repeat(_Message(text="{}", delay_seconds=seconds), times), self._verdicts[summary])
+
+    @property
+    def verdict_requests(self) -> list[dict[str, Any]]:
+        """Every message that asked the Judge for a verdict."""
+        return [request for request in self.requests if "score" in _schema_properties(request)]
+
     async def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.headers.get("authorization") != f"Bearer {self.api_key}":
             return _anthropic_error(401, "authentication_error", "invalid x-api-key")
@@ -256,13 +289,23 @@ class FakeAnthropic:
         if refusal is not None:
             return _anthropic_error(400, "invalid_request_error", refusal)
 
-        requested = body.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
+        requested = _schema_properties(body)
         last_message = body["messages"][-1]["content"]
-        replies = self._classifications.get(last_message) if "category" in requested else None
+        if "category" in requested:
+            replies = self._classifications.get(last_message)
+        elif "score" in requested:
+            replies = next((verdicts for summary, verdicts in self._verdicts.items() if summary in last_message), None)
+        else:
+            replies = None
         reply = next(replies) if replies is not None else None
         if reply is None:
             pytest.fail(f"Unscripted Anthropic message for schema {sorted(requested)}: {last_message[:80]!r}")
-        await asyncio.sleep(reply.delay_seconds)
+        self._in_flight += 1
+        self.most_in_flight = max(self.most_in_flight, self._in_flight)
+        try:
+            await asyncio.sleep(reply.delay_seconds)
+        finally:
+            self._in_flight -= 1
         if reply.error is not None:
             raise reply.error
         if reply.proxy_body is not None:
@@ -312,6 +355,12 @@ def _anthropic_error(status: int, error_type: str, message: str, retry_after: st
 
 def _retry_after(value: str | None) -> dict[str, str]:
     return {"retry-after": value} if value is not None else {}
+
+
+def _schema_properties(body: dict[str, Any]) -> dict[str, Any]:
+    """The properties of the schema a Messages API request asks its answer in."""
+    properties: dict[str, Any] = body.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
+    return properties
 
 
 def _requested(chat: dict[str, Any]) -> dict[str, Any]:

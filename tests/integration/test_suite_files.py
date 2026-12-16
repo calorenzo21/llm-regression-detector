@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from regression_detector.domain.models import Category, Difficulty, Price
-from regression_detector.domain.suite import Provider, Thresholds
+from regression_detector.domain.suite import JudgeScorer, Provider, Thresholds
 from regression_detector.exceptions import SuiteFileError, UsageError
 from regression_detector.repositories.suite_files import file_hash, load_dataset, load_prompt, load_suite, load_variant
 
@@ -38,6 +38,18 @@ thresholds:
   critical: 10
   category_collapse: 30
 """
+
+# suite.yaml with a Judge Scorer
+JUDGED_SUITE_YAML = SUITE_YAML.replace(
+    "  category: exact-match\n",
+    "  category: exact-match\n"
+    "  judge:\n"
+    "    provider: ollama\n"
+    "    model: llama3.1:8b\n"
+    "    rubric: |\n"
+    "      Grade the summary from 1 to 5.\n"
+    "      Judge it against the email.\n",
+)
 
 VARIANT_YAML = """\
 prompt: prompts/classifier_v1.yaml
@@ -85,6 +97,26 @@ def test_each_case_repeats_3_times_by_default(suite_dir):
     assert load_suite(suite_dir).repeats == 3
 
 
+def test_a_suite_reads_its_judge_with_its_rubric_provider_and_model(suite_dir):
+    (suite_dir / "suite.yaml").write_text(JUDGED_SUITE_YAML)
+
+    assert load_suite(suite_dir).scorers.judge == JudgeScorer(
+        provider=Provider.OLLAMA,
+        model="llama3.1:8b",
+        rubric="Grade the summary from 1 to 5.\nJudge it against the email.\n",
+    )
+
+
+def test_a_suite_that_declares_no_judge_has_none(suite_dir):
+    assert load_suite(suite_dir).scorers.judge is None
+
+
+def test_judge_thresholds_default_to_a_drop_of_0_3_to_warn_and_0_6_to_block(suite_dir):
+    thresholds = load_suite(suite_dir).thresholds
+
+    assert (thresholds.judge_mean_warning, thresholds.judge_mean_critical) == (0.3, 0.6)
+
+
 def test_a_variant_loads_its_prompt_from_a_path_relative_to_itself(suite_dir):
     variant = load_variant(suite_dir / "variant.yaml")
 
@@ -118,6 +150,9 @@ def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared
         ("suite.yaml", SUITE_YAML.replace("exact-match", "fuzzy"), "scorers.category"),
         ("suite.yaml", SUITE_YAML.replace("name: triage", "name: email-triage"), "names the Suite email-triage"),
         ("suite.yaml", SUITE_YAML.replace("billing, technical", "technical"), "b-001 expects billing"),
+        ("suite.yaml", JUDGED_SUITE_YAML.replace("provider: ollama", "provider: openai"), "scorers.judge.provider"),
+        ("suite.yaml", JUDGED_SUITE_YAML[: JUDGED_SUITE_YAML.index("    rubric:")], "scorers.judge.rubric"),
+        ("suite.yaml", SUITE_YAML + "  judge_mean_critical: 0\n", "thresholds.judge_mean_critical"),
         ("golden_dataset.jsonl", CASE.replace("billing", "invoices") + "\n", "golden_dataset.jsonl line 1"),
         ("golden_dataset.jsonl", f"{CASE}\n{CASE}\n", "b-001 appears more than once"),
         ("golden_dataset.jsonl", "", "has no cases"),
@@ -129,6 +164,9 @@ def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared
         "no repeats",
         "unknown category",
         "unknown Scorer",
+        "unknown Judge provider",
+        "Judge without a rubric",
+        "Judge threshold of no drop",
         "name of another directory",
         "case of an undeclared category",
         "case of an unknown category",
@@ -183,6 +221,8 @@ def test_the_committed_email_triage_suite_and_variant_load():
     assert suite.name == "email-triage"
     assert len(suite.golden_dataset.cases) == 40
     assert suite.thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
+    assert suite.scorers.judge is not None
+    assert (suite.scorers.judge.provider, suite.scorers.judge.model) == (Provider.ANTHROPIC, "claude-sonnet-5-5")
     assert variant.prompt_file == "prompts/classifier_v1.yaml"
 
 

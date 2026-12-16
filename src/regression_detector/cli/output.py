@@ -28,6 +28,7 @@ from ..services import (
     PromotionReason,
     PromotionRefusal,
     PromotionSummary,
+    RunDiff,
     RunRecord,
     RunSummary,
     SuiteEvaluationStart,
@@ -82,6 +83,8 @@ class TextOutput:
     def suite_gate(self, summary: SuiteGateSummary) -> None:
         console, candidate, result = self._console, summary.candidate, summary.result
         console.print(Text.assemble(("Accuracy: ", "bold"), f"{candidate.accuracy:.2%}"))
+        if candidate.judge_mean is not None:
+            console.print(Text.assemble(("Judge mean: ", "bold"), f"{candidate.judge_mean:.2f}{_unscored(candidate.cases)}"))
         console.print()
         if summary.baseline is None or result.comparison is None:
             by_category = _table(["Category", "Cases", "Accuracy"], right_aligned=2)
@@ -107,8 +110,9 @@ class TextOutput:
         if summary.refusal is not None:
             self._console.print(_promotion_refused(summary, summary.refusal), style="bold red")
             return
+        judge_mean = f", Judge mean {run.judge_mean:.2f}" if run.judge_mean is not None else ""
         self._console.print(
-            f"Promoted Run {str(run.run_id)[:8]} (accuracy {run.accuracy:.2%}, Variant {run.variant.provider} "
+            f"Promoted Run {str(run.run_id)[:8]} (accuracy {run.accuracy:.2%}{judge_mean}, Variant {run.variant.provider} "
             f"{run.variant.model} {run.variant.fingerprint[:12]}) to {summary.baseline_file}."
         )
 
@@ -123,7 +127,7 @@ class TextOutput:
                 run.model,
                 f"v{run.prompt_version}",
                 f"{run.accuracy:.2%}" + ("" if run.complete else "*"),
-                f"{run.avg_summary_score:.2f}" if run.avg_summary_score is not None else "-",
+                f"{run.judge_mean:.2f}" if run.judge_mean is not None else "-",
                 f"{run.avg_latency_ms:,.0f} ms" if run.avg_latency_ms is not None else "-",
             )
         self._console.print(table)
@@ -201,9 +205,12 @@ def _repeats(count: int) -> str:
 
 
 def _log_case(progress: CaseProgress) -> None:
-    """The case's result for --verbose, and a warning for each of its invalid votes, which says why it is one."""
+    """The case's result for --verbose, a warning for each of its invalid votes, which says why it is one, and one when
+    the Judge left it unscored, which says why."""
     for reason in progress.invalid_votes:
         logger.warning("Case %s voted for no category: %s", progress.case_id, reason)
+    if progress.unscored is not None:
+        logger.warning("The Judge left case %s unscored: %s", progress.case_id, progress.unscored)
     logger.info("Case %d/%d %s: %s", progress.index, progress.total, progress.case_id, "pass" if progress.success else "fail")
 
 
@@ -217,11 +224,13 @@ def _suite_comparison(console: Console, baseline: RunRecord, candidate: RunRecor
         f"Variant {baseline.variant.provider} {baseline.variant.model} ({baseline.variant.fingerprint[:12]})"
     )
     console.print()
-    trend = "red" if diff.global_delta < 0 else "green" if diff.global_delta > 0 else ""
     console.print(
         f"Accuracy: {diff.baseline_accuracy:.2%} → {diff.candidate_accuracy:.2%} ({diff.global_delta * 100:+.2f} pts)",
-        style=trend,
+        style=_trend(diff.global_delta),
     )
+    judge_mean = _judge_mean_comparison(diff, candidate)
+    if judge_mean is not None:
+        console.print(judge_mean, style=_trend(diff.judge_mean_delta))
     console.print()
 
     by_category = _table(["Category", "Cases", "Baseline", "Candidate", "Delta"], right_aligned=4)
@@ -250,6 +259,33 @@ def _suite_comparison(console: Console, baseline: RunRecord, candidate: RunRecor
         console.print()
     console.print(Text.assemble(("Gate status: ", "bold"), (decision.status.upper(), _STATUS_STYLE[decision.status])))
     console.print()
+
+
+def _trend(delta: float | None) -> str:
+    """Red for a score that dropped, green for one that rose."""
+    if delta is None:
+        return ""
+    return "red" if delta < 0 else "green" if delta > 0 else ""
+
+
+def _mean(value: float | None) -> str:
+    return f"{value:.2f}" if value is not None else "unavailable"
+
+
+def _unscored(cases: Sequence[CaseOutcome]) -> str:
+    """How many of a judged Run's cases the Judge left unscored, when it left any."""
+    unscored = sum(1 for case in cases if case.judge_score is None)
+    return f", {unscored} of {len(cases)} cases unscored" if unscored else ""
+
+
+def _judge_mean_comparison(diff: RunDiff, candidate: RunRecord) -> str | None:
+    """The Judge mean in the Baseline and the Candidate run, and its delta; None when neither Run has one."""
+    if diff.baseline_judge_mean is None and diff.candidate_judge_mean is None:
+        return None
+    line = f"Judge mean: {_mean(diff.baseline_judge_mean)} → {_mean(diff.candidate_judge_mean)}"
+    if diff.judge_mean_delta is not None:
+        line += f" ({diff.judge_mean_delta:+.2f})"
+    return line + _unscored(candidate.cases)
 
 
 def _milliseconds(value: float) -> str:
@@ -428,11 +464,12 @@ class _TextSuiteGateObserver:
         self._console = console
 
     def evaluation_started(self, start: SuiteEvaluationStart) -> None:
-        suite, variant = start.suite, start.variant
+        suite, variant, judge = start.suite, start.variant, start.judge
         self._console.print(
             f"Gating Suite {suite.name} (version {suite.version[:12]}): "
             f"{start.case_count} cases, {_repeats(start.repeats)} each, "
             f"Variant {variant.provider} {variant.model}, {variant.prompt_file} (fingerprint {variant.fingerprint[:12]})"
+            + (f", Judge {judge.provider} {judge.model}" if judge is not None else "")
         )
         self._console.print()
 

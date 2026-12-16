@@ -131,8 +131,8 @@ def test_db_upgrade_names_the_revision_it_reached(run_cli):
     text = run_cli("db", "upgrade")
     as_json = run_cli("db", "upgrade", "--format", "json")
 
-    assert "Run history is at the latest migration, 0006." in text.stdout
-    assert json.loads(as_json.stdout) == {"revision": "0006"}
+    assert "Run history is at the latest migration, 0007." in text.stdout
+    assert json.loads(as_json.stdout) == {"revision": "0007"}
 
 
 def test_drift_reports_the_moving_average_against_its_threshold(email_triage, ollama, gate, run_cli, monkeypatch):

@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from .metrics import accuracy, category_scores
+from .metrics import accuracy, category_scores, judge_mean
 from .models import CaseDiff, CaseOutcome, Category, CategoryDelta, RunDiff
 
 
@@ -47,4 +47,6 @@ def diff_cases(baseline: Sequence[CaseOutcome], candidate: Sequence[CaseOutcome]
             )
             for category in categories
         },
+        baseline_judge_mean=judge_mean(baseline),
+        candidate_judge_mean=judge_mean(candidate),
     )

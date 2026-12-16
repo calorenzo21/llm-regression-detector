@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from .metrics import accuracy, category_scores, footprint
+from .metrics import accuracy, category_scores, footprint, judge_mean
 from .models import CaseOutcome, Category, CategoryScore, Footprint, GateStatus, Price, Run
 from .suite import Parameters, Provider, Suite, Variant
 
@@ -51,8 +51,9 @@ class VariantRecord(BaseModel):
 class RunRecord(BaseModel):
     """A Run of a Variant against a Suite, as the Baseline file records it.
 
-    Its accuracy, per-category scores and Footprint are derived from its cases,
-    so a file holds them for its readers and a read derives them again.
+    Its accuracy, per-category scores, Judge mean and Footprint are derived
+    from its cases, so a file holds them for its readers and a read derives
+    them again.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -92,6 +93,12 @@ class RunRecord(BaseModel):
         """Each category the cases expect, in the order Category declares them."""
         present = {case.expected_category for case in self.cases}
         return category_scores(self.cases, [category for category in Category if category in present])
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def judge_mean(self) -> float | None:
+        """The mean of the Judge's scores over the cases it scored; None when it scored none, or the Suite has no Judge."""
+        return judge_mean(self.cases)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

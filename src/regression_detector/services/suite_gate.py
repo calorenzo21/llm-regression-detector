@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -10,7 +11,7 @@ from ..clients.llm import LLMClient
 from ..domain.baseline_gate import GateResult, gate_against_baseline
 from ..domain.models import Run
 from ..domain.records import RunRecord, SuiteRecord, VariantRecord
-from ..domain.suite import Suite, Variant
+from ..domain.suite import JudgeScorer, Suite, Variant
 from ..exceptions import IncompleteRunError, InfrastructureError
 from ..reporting.html import render_gate_report
 from ..reporting.json_report import gate_document
@@ -19,7 +20,7 @@ from ..repositories.git import source_commit
 from ..repositories.reports import remove_reports, write_report
 from ..repositories.run_history import RunHistory
 from ..repositories.suite_files import VARIANT_FILE, load_suite, load_variant, suite_directory
-from .evaluation import Evaluation, evaluate_variant
+from .evaluation import Evaluation, Judge, evaluate_variant
 from .summaries import CaseProgress, GateReports, SuiteEvaluationStart, SuiteGateSummary
 
 
@@ -44,11 +45,20 @@ class SuiteGateRequest:
 class SuiteGate:
     """Gates Candidate runs of a Suite's Variant against the Suite's Baseline file."""
 
-    def __init__(self, llm_for: Callable[[Variant], LLMClient], concurrency: int) -> None:
-        """`llm_for` builds the client of a Variant's provider, model and parameters; a Run has at most
-        `concurrency` of its calls in flight."""
+    def __init__(
+        self,
+        llm_for: Callable[[Variant], LLMClient],
+        concurrency: int,
+        judge_for: Callable[[JudgeScorer], LLMClient],
+        judge_concurrency: int,
+    ) -> None:
+        """`llm_for` builds the client of a Variant's provider, model and parameters, and `judge_for` the client of a
+        Judge's provider and model. A Run has at most `concurrency` of its Variant's calls in flight, and at most
+        `judge_concurrency` of its Judge's."""
         self._llm_for = llm_for
         self._concurrency = concurrency
+        self._judge_for = judge_for
+        self._judge_concurrency = judge_concurrency
 
     async def run(self, request: SuiteGateRequest, history: RunHistory | None, observer: SuiteGateObserver) -> SuiteGateSummary:
         """Evaluate, gate, write the reports, and store the Candidate run in `history` unless it is None.
@@ -98,9 +108,16 @@ class SuiteGate:
                 VariantRecord.of(variant),
                 case_count=len(suite.golden_dataset.cases),
                 repeats=suite.repeats,
+                judge=suite.scorers.judge,
             )
         )
-        async with self._llm_for(variant) as llm:
+        # Both clients exist before the first call, so a Judge that can't run costs no call of the Variant's
+        async with AsyncExitStack() as clients:
+            llm = await clients.enter_async_context(self._llm_for(variant))
+            judge = None
+            if suite.scorers.judge is not None:
+                judge_llm = await clients.enter_async_context(self._judge_for(suite.scorers.judge))
+                judge = Judge(judge_llm, rubric=suite.scorers.judge.rubric, concurrency=self._judge_concurrency)
             evaluation = await evaluate_variant(
                 variant.prompt,
                 suite.golden_dataset,
@@ -108,6 +125,7 @@ class SuiteGate:
                 categories=suite.categories,
                 repeats=suite.repeats,
                 concurrency=self._concurrency,
+                judge=judge,
                 on_case=observer.case_evaluated,
             )
         run = evaluation.run.model_copy(

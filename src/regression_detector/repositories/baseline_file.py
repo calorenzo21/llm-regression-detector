@@ -19,7 +19,8 @@ from .validation import describe
 BASELINE_FILE = "baseline.json"
 # Bump it when the file's fields change, so an older Baseline asks for Promotion instead of failing to parse.
 # Fields added as optional keep it: a Baseline without them still reads.
-# 2: each case records a vote per repeat, and whether it is a Flaky case.
+# 2: each case records a vote per repeat, and whether it is a Flaky case. Its Judge score came later, optional: a
+#    Baseline without Judge scores reads with no Judge mean.
 SCHEMA_VERSION = 2
 
 # The file's keys in the order a reader wants them: what was measured and evaluated, the scores, the Footprint,
@@ -33,11 +34,21 @@ _KEY_ORDER = (
     "source_commit",
     "accuracy",
     "categories",
+    "judge_mean",
     "footprint",
     "cases",
 )
-# A case's keys: its outcome, then the votes it comes from
-_CASE_KEY_ORDER = ("case_id", "expected_category", "predicted_category", "success", "flaky", "difficulty", "votes")
+# A case's keys: its outcome and the Judge's score, then the votes it comes from
+_CASE_KEY_ORDER = (
+    "case_id",
+    "expected_category",
+    "predicted_category",
+    "success",
+    "flaky",
+    "judge_score",
+    "difficulty",
+    "votes",
+)
 
 
 def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:

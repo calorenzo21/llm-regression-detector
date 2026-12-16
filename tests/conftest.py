@@ -30,7 +30,7 @@ def make_case(
     expected: Category,
     predicted: Predicted,
     difficulty: Difficulty = Difficulty.EASY,
-    summary_score: int | None = None,
+    judge_score: int | None = None,
 ) -> CaseResult:
     return CaseResult(
         case_id=case_id,
@@ -40,7 +40,7 @@ def make_case(
         predicted_summary="Predicted summary.",
         difficulty=difficulty,
         votes=votes_of(predicted, CALL),
-        summary_score=summary_score,
+        judge_score=judge_score,
     )
 
 
@@ -50,9 +50,9 @@ def make_run(
     prompt_version=1,
     prompt_hash="hash-prompt",
     model="test-model",
-    summary_score: int | None = None,
+    judge_score: int | None = None,
 ) -> Run:
-    """outcomes: {case_id: (expected, predicted)}. The Judge scored every case `summary_score`."""
+    """outcomes: {case_id: (expected, predicted)}. The Judge scored every case `judge_score`."""
     run_id = uuid.uuid4()
     return Run(
         id=run_id,
@@ -61,7 +61,7 @@ def make_run(
         prompt_version=prompt_version,
         prompt_hash=prompt_hash,
         dataset_hash=dataset_hash,
-        result_cases=[make_case(run_id, cid, exp, pred, summary_score=summary_score) for cid, (exp, pred) in outcomes.items()],
+        result_cases=[make_case(run_id, cid, exp, pred, judge_score=judge_score) for cid, (exp, pred) in outcomes.items()],
     )
 
 
@@ -73,14 +73,17 @@ def make_record(
     source_commit: str | None = None,
     calls: Sequence[CallStats] | None = None,
     price: Price | None = None,
+    judge_scores: Sequence[int | None] | None = None,
 ) -> RunRecord:
     """A Run as the Baseline file records it. outcomes: {case_id: (expected, predicted)}.
 
-    `calls` are what each case's repeats measured, in the order of
-    `outcomes`; without them, the calls measured nothing. `price` is the
+    `calls` are what each case's repeats measured, and `judge_scores` what
+    the Judge gave each case, both in the order of `outcomes`; without them,
+    the calls measured nothing and the Judge scored nothing. `price` is the
     Variant's.
     """
     measured: Sequence[CallStats | None] = calls if calls is not None else [None] * len(outcomes)
+    scores: Sequence[int | None] = judge_scores if judge_scores is not None else [None] * len(outcomes)
     return RunRecord(
         run_id=uuid.uuid4(),
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
@@ -100,8 +103,9 @@ def make_record(
                 expected_category=expected,
                 difficulty=Difficulty.EASY,
                 votes=votes_of(predicted, call),
+                judge_score=score,
             )
-            for (case_id, (expected, predicted)), call in zip(outcomes.items(), measured, strict=True)
+            for (case_id, (expected, predicted)), call, score in zip(outcomes.items(), measured, scores, strict=True)
         ),
     )
 

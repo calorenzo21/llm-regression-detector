@@ -24,7 +24,7 @@ from pydantic_settings import SettingsError
 
 from .. import services
 from ..composition import make_drift_config, make_run_history, make_suite_gate
-from ..config import Settings, get_settings, renamed_variables_in_use
+from ..config import Settings, get_settings, variables_no_longer_read
 from ..exceptions import ConfigurationError, RegressionDetectorError, RunHistoryNotMigratedError, UsageError
 from ..services import GateStatus, SuiteGateRequest, SuiteGateSummary
 from .output import Output, OutputFormat, make_output
@@ -277,8 +277,8 @@ def _upgrade_command(ctx: typer.Context) -> str:
 
 def _load_settings() -> Settings:
     """The settings, or a ConfigurationError naming each bad variable but never its value."""
-    for old, new in renamed_variables_in_use().items():
-        logger.warning("%s is no longer read: set %s instead.", old, new)
+    for name, replacement in variables_no_longer_read().items():
+        logger.warning("%s is no longer read: %s.", name, replacement)
     try:
         return get_settings()
     except ValidationError as error:

@@ -1,4 +1,5 @@
-"""Measures over a Run's case results: accuracy per category or difficulty, the Footprint, and drift across Runs.
+"""Measures over a Run's case results: accuracy per category or difficulty, the Judge mean, the Footprint, and drift
+across Runs.
 
 Pure calculation, with no I/O and no LLM.
 
@@ -37,6 +38,12 @@ def category_scores(cases: Sequence[CaseOutcome], categories: Sequence[Category]
         )
         for category in categories
     }
+
+
+def judge_mean(cases: Sequence[CaseOutcome]) -> float | None:
+    """The mean of the Judge's scores over the cases it scored, or None when it scored none."""
+    scores = [case.judge_score for case in cases if case.judge_score is not None]
+    return sum(scores) / len(scores) if scores else None
 
 
 def footprint(cases: Sequence[CaseOutcome], price: Price | None) -> Footprint:

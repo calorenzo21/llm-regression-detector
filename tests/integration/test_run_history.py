@@ -47,6 +47,16 @@ def test_a_run_of_a_suite_reads_back_with_its_suite_variant_and_source_commit(hi
     assert history.latest_run() == run
 
 
+def test_a_judged_run_reads_back_with_its_judges_model_and_each_cases_judge_score(history, factory):
+    run = factory({"c1": (B, B), "c2": (T, B)}, judge_score=4).model_copy(update={"judge_model": "claude-sonnet-5-5"})
+
+    history.save(run)
+    stored = history.latest_run()
+
+    assert stored == run
+    assert [case.judge_score for case in stored.result_cases] == [4, 4]
+
+
 def test_a_run_reads_back_with_every_repeats_vote_and_its_flaky_cases(history, factory):
     run = factory({"c1": (B, (B, T, B)), "c2": (T, (B, B, B)), "c3": (B, (B, T, A))})
 
@@ -102,14 +112,15 @@ def test_an_empty_history_has_no_latest_run_and_no_summaries(history):
 def test_summaries_derive_accuracy_and_averages_from_the_case_results(history, factory):
     run = factory({"c1": (B, B), "c2": (T, B), "c3": (T, T), "c4": (B, B)})
     scores = [5, 4, 2, None]
-    cases = [case.model_copy(update={"summary_score": score}) for case, score in zip(run.result_cases, scores, strict=True)]
+    cases = [case.model_copy(update={"judge_score": score}) for case, score in zip(run.result_cases, scores, strict=True)]
     history.save(run.model_copy(update={"result_cases": cases}))
 
     [summary] = history.summaries(limit=20)
 
     assert summary.id == run.id
     assert summary.accuracy == 0.75
-    assert summary.avg_summary_score == pytest.approx(11 / 3)
+    # The Judge mean is over the cases it scored
+    assert summary.judge_mean == pytest.approx(11 / 3)
     assert summary.avg_latency_ms == 100.0
 
 

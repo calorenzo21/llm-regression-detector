@@ -1,9 +1,10 @@
-# The email-triage Suite: a support email's category, scored against its Golden
-# dataset (golden_dataset.jsonl, beside this file).
+# The email-triage Suite: a support email's category and summary, scored
+# against its Golden dataset (golden_dataset.jsonl, beside this file).
 #
-# The Suite version hashes the Golden dataset and the Scorers, so changing
-# either makes the Baseline not comparable until a Promotion. The thresholds
-# and the repeats are left out of it: tuning them keeps the Baseline.
+# The Suite version hashes the Golden dataset and the Scorers, the Judge's
+# rubric, provider and model included, so changing any of them makes the
+# Baseline not comparable until a Promotion. The thresholds and the repeats are
+# left out of it: tuning them keeps the Baseline.
 name: email-triage
 
 # How many times a Run executes each case. The case's category is the one most
@@ -19,6 +20,30 @@ categories: [billing, technical, account, general]
 scorers:
   # The predicted category must equal the expected one
   category: exact-match
+  # An LLM grades each case's summary against the expected one, from 1 to 5,
+  # on every Run: the summary of the first repeat that voted for the case's
+  # majority. A Judge on another model than the Variant's doesn't favour
+  # answers in its own wording. anthropic needs LLM__ANTHROPIC_API_KEY.
+  judge:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    # In Spanish, like the Golden dataset it grades, until the Suite is translated
+    rubric: |
+      Eres un evaluador estricto de resúmenes de emails de soporte al cliente.
+
+      Recibirás el EMAIL original, un RESUMEN DE REFERENCIA escrito por un humano y un
+      RESUMEN A EVALUAR generado por un sistema. Puntúa el RESUMEN A EVALUAR del 1 al 5:
+
+      5 — Captura la petición principal con fidelidad total; una frase; sin inventar nada.
+      4 — Captura la petición principal; imprecisión menor de matiz o longitud.
+      3 — Captura el tema pero pierde la petición concreta, o añade detalle no pedido.
+      2 — Parcialmente relacionado: confunde la intención principal del cliente.
+      1 — Irrelevante, incorrecto o inventa información que no está en el email.
+
+      Reglas:
+      - Juzga contra el EMAIL; la referencia es una guía de qué importa, no la única redacción válida.
+      - No premies parecido literal con la referencia: premia fidelidad a la intención del cliente.
+      - Sé conciso en el razonamiento (una frase).
 
 # Drops in accuracy, in percentage points, past which the Gate status rises.
 # With 40 cases one case is 2.5 points overall; general has 5 cases, so one
@@ -30,3 +55,8 @@ thresholds:
   critical: 8
   # One category's drop past it blocks the merge even when overall accuracy rises
   category_collapse: 25
+  # Drops in the Judge mean, on its 1-5 scale, from which the Gate status rises.
+  # A drop of 0.3 or more warns
+  judge_mean_warning: 0.3
+  # A drop of 0.6 or more blocks the merge, even when every case passes
+  judge_mean_critical: 0.6
