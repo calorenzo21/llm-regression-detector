@@ -55,6 +55,9 @@ class SuiteGate:
 
         Every file is read, and Run history checked, before the first LLM call,
         so a usage error or an unmigrated database costs nothing.
+
+        Raises IncompleteRunError when a provider failure stops the Run, once
+        its JSON report and `history` keep what it scored as an Incomplete run.
         """
         directory = suite_directory(request.suite)
         suite = load_suite(directory)

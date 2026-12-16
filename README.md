@@ -46,8 +46,9 @@ migrar y nombran `db upgrade` (`gate --no-history` no la toca). Los tests de Pos
 testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
 exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
 Códigos de salida de `gate`: `0` ok/warning · `1` crítico (bloquea merge) · `2` error de uso · `3` Promotion
-requerida · `4` error de infraestructura. `promote`: `0` promovido · `1` rechazado (Run crítico, de otra
-versión de la Suite o de otra Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado.
+requerida · `4` error de infraestructura, como un proveedor que sigue fallando tras los reintentos (sin decisión
+del gate). `promote`: `0` promovido · `1` rechazado (Run incompleto, crítico, de otra versión de la Suite o de otra
+Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado.
 
 ## Cómo cambiar el Baseline (Promotion)
 
@@ -56,7 +57,8 @@ escribe `promote`:
 
 1. `gate email-triage` evalúa la Variant de `variant.yaml` y escribe su JSON en `reports/email-triage.json`.
 2. `promote email-triage --run reports/email-triage.json` convierte ese Candidate run en el Baseline.
-   Rechaza un Run crítico (la Promotion no se salta el gate); uno stale, cuya Suite version
+   Rechaza un Incomplete run, al que un fallo del proveedor dejó sin decisión del gate; un Run crítico (la
+   Promotion no se salta el gate); uno stale, cuya Suite version
    ya no es la actual (cambió el Golden dataset o los Scorers desde que corrió): hay que volver a gatear;
    y uno de otra Variant que la declarada en `variant.yaml` (por ejemplo, de `gate --variant`), para que
    el Baseline describa siempre la Variant que shipea main.
@@ -100,6 +102,28 @@ email-triage declara 1: su Variant de Ollama a `temperature=0` responde siempre 
 CI cada repeat suma ~20 min. Una Variant no determinista, como una de un API alojada, necesita 3.
 Los casos corren en paralelo, con como mucho `LLM__CONCURRENCY` llamadas en vuelo (default 8), contando
 cada repeat; el orden de los casos en los reportes es siempre el del Golden dataset.
+
+## Fallos del proveedor y votos inválidos
+
+Ningún fallo del proveedor produce un veredicto falso: o el caso recibe su voto, o el gate no decide.
+
+- **Una respuesta que no vale es un Invalid vote.** Si no parsea en el schema, nombra una categoría que la Suite
+  no declara, o el modelo se niega a responder, el repeat vota "ninguna categoría": cuenta en contra del caso y el
+  Run sigue. Conserva la latencia y los tokens de su llamada, así que el Footprint no pierde datos. El texto, el
+  JSON y el HTML listan los casos con votos inválidos, y el log avisa (WARNING) de por qué es inválido cada uno.
+- **Lo que puede pasar se reintenta.** Un timeout, una conexión cortada y un HTTP 408, 429 o 5xx se reintentan
+  hasta `LLM__MAX_RETRIES` veces (default 3), con un backoff que empieza en `LLM__RETRY_BASE_DELAY_SECONDS`
+  (default 1) y se dobla hasta `LLM__RETRY_MAX_DELAY_SECONDS` (default 60), la mitad al azar para que las llamadas
+  que fallaron juntas no reintenten juntas. Un `Retry-After` del proveedor sustituye al backoff y se espera exacto;
+  si pide más que el tope, se deja de reintentar. Lo demás (un 404, una key rechazada) no se reintenta. Vale para
+  los dos adaptadores y para el Judge.
+- **Si los reintentos se agotan, el Run para sin decisión.** `gate` sale con `4` y dice cuántos casos llegó a
+  puntuar. Esos casos quedan como **Incomplete run** en `reports/<suite>.json` (sin Gate status ni HTML) y en el
+  historial; `history` lo marca, `drift` lo ignora y `promote` lo rechaza. Un Run que no puntuó ningún caso no
+  guarda nada. `gate` borra sus reportes anteriores antes de la primera llamada, para que ninguno de un gate
+  previo afirme un Gate status tras un `4`.
+- Una respuesta de Anthropic cortada por el `MAX_TOKENS` del adaptador para el Run: es un límite de
+  configuración, no la calidad de la Variant.
 
 ## Cómo ajustar los umbrales
 
@@ -153,10 +177,11 @@ Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavaila
 - **Cada caso se repite y vota (ADR-0003).** Con Ollama local y `temperature=0`, tres runs
   idénticos daban ruido cero; las APIs alojadas no lo garantizan, y un gate que bloquea por ruido
   acaba saltándose. El voto mayoritario absorbe el ruido, y los Flaky cases avisan sin bloquear.
-- **Runner puro / persistencia aparte.** Un run se guarda completo en una transacción o
-  no se guarda (una sesión por operación): sin runs a medias que envenenen el diff. Testeable sin BD.
+- **Runner puro / persistencia aparte.** Un run se guarda en una transacción (una sesión por
+  operación). Uno que un fallo del proveedor detuvo se guarda marcado como incompleto, con los casos que
+  llegó a puntuar, y nunca se gatea ni se promueve: sin runs a medias que envenenen el diff. Testeable sin BD.
 - **Una sola interfaz para el LLM (`LLMClient` en `clients/llm/`).** Clasificador y judge
-  comparten mecánica (schema de salida, métricas de llamada); cambiar de proveedor es un
+  comparten mecánica (schema de salida, métricas de llamada, reintentos); cambiar de proveedor es un
   adaptador nuevo. Todos los clientes se construyen en `composition.py` a partir de la
   configuración tipada de `config.py`, con un transporte HTTP que los tests sustituyen.
 - **LLM-as-judge solo para lo difuso.** La categoría se puntúa con match exacto; el
