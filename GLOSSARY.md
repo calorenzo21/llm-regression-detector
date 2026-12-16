@@ -45,6 +45,14 @@ _Avoid_: eval, execution
 What one repeat of a case in a **Run** returned: a category, or none, which votes against the case. A case predicts the category most of its Votes chose; a case with no majority fails.
 _Avoid_: attempt, sample, try
 
+**Invalid vote**:
+A **Vote** for no category: its answer didn't parse, named a category the **Suite** doesn't declare, or was a refusal. It counts against its case, and the **Run** goes on.
+_Avoid_: failed vote, error
+
+**Incomplete run**:
+A **Run** that a provider failure stopped before every case was scored, holding the cases scored before. No **Gate status** is decided on it, and **Promotion** refuses it.
+_Avoid_: partial run, failed run
+
 **Baseline**:
 The approved **Run** that every **Candidate run** is gated against. It changes only through **Promotion**.
 _Avoid_: previous run, last run, reference run

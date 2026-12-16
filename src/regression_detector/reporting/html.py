@@ -81,6 +81,17 @@ def _flaky_rows(flaky: list[CaseDiff], emails: dict[str, str]) -> str:
     return "\n".join(rows) or "<tr><td colspan='5'>(none)</td></tr>"
 
 
+def _invalid_vote_rows(cases: tuple[CaseOutcome, ...], emails: dict[str, str]) -> str:
+    """A row per case with a repeat that returned no valid category, with its email and every vote."""
+    rows = [
+        f"<tr><td><code>{escape(case.case_id)}</code></td>"
+        f"<td class='email'>{escape(emails.get(case.case_id, '—')[:180])}</td>"
+        f"<td>{case.expected_category}</td><td>{_votes(case)}</td></tr>"
+        for case in cases
+    ]
+    return "\n".join(rows) or "<tr><td colspan='4'>(none)</td></tr>"
+
+
 def _prediction(case: CaseOutcome) -> str:
     """The category a case predicted, or that its repeats reached none."""
     return case.predicted_category or "no majority"
@@ -104,13 +115,14 @@ def render_gate_report(
     candidate_summaries: dict[str, str],
 ) -> str:
     """The report of a Suite's Candidate run against its Baseline: what each Run evaluated, the signals
-    behind the Gate status, the scorecard per category, both Footprints, every case that flipped, and
-    every Flaky case.
+    behind the Gate status, the scorecard per category, both Footprints, every case that flipped, every
+    Flaky case, and every case with an invalid vote.
 
     `emails` and `candidate_summaries` map case ids to the Golden dataset's emails and the Candidate
     run's summaries, which the records leave out.
     """
     diff, decision = comparison.diff, comparison.decision
+    invalid = tuple(case for case in candidate.cases if case.invalid_votes)
     banner_text, banner_color = _BANNER[decision.status]
     signals = "".join(f"<li><b>{signal.status.upper()}</b> {escape(signal.describe())}</li>" for signal in decision.signals)
     return f"""{_head(f"Regression gate — {candidate.suite.name} — {candidate.created_at:%Y-%m-%d %H:%M}", banner_color)}
@@ -159,6 +171,14 @@ def render_gate_report(
 <table>
   <tr><th>Case</th><th>Email</th><th>Expected</th><th>Baseline votes</th><th>Candidate votes</th></tr>
   {_flaky_rows(diff.flaky, emails)}
+</table>
+
+<h2>⚪ Cases with invalid votes ({len(invalid)})</h2>
+<p>Cases of the Candidate run with a repeat whose answer named no valid category. Each such vote counts against its
+case.</p>
+<table>
+  <tr><th>Case</th><th>Email</th><th>Expected</th><th>Candidate votes</th></tr>
+  {_invalid_vote_rows(invalid, emails)}
 </table>
 
 {_footer()}"""

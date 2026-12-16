@@ -1,9 +1,10 @@
-"""End-to-end harness: the real CLI and real files in a temp directory, with fake HTTP."""
+"""End-to-end harness: the real CLI and real files in a temp directory, with fake HTTP and a fake clock."""
 
+import asyncio
 import json
 import os
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import cycle
@@ -94,14 +95,31 @@ class CliResult:
     stderr: str
 
 
+class Clock:
+    """What the CLI's retries wait on: it records each wait in seconds and returns at once."""
+
+    def __init__(self) -> None:
+        self.waits: list[float] = []
+
+    async def sleep(self, seconds: float) -> None:
+        self.waits.append(seconds)
+        await asyncio.sleep(0)
+
+
 @pytest.fixture
-def run_cli(http: FakeHTTP) -> Callable[..., CliResult]:
-    """Run the CLI through Typer's runner, with the fake transport under every client."""
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def run_cli(http: FakeHTTP, clock: Clock) -> Callable[..., CliResult]:
+    """Run the CLI through Typer's runner, with the fake transport under every client and the fake clock under every
+    retry."""
     runner = CliRunner()
 
     def run(*args: str, crash_expected: bool = False) -> CliResult:
         get_settings.cache_clear()  # each invocation is a fresh process in real use
-        result = runner.invoke(app, list(args), obj=Runtime(transport=http))
+        result = runner.invoke(app, list(args), obj=Runtime(transport=http, sleep=clock.sleep))
         # The runner turns a crash into exit code 1; a test must not mistake it for a handled error
         if result.exception is not None and not isinstance(result.exception, SystemExit):
             raise result.exception
@@ -163,6 +181,15 @@ class SuiteDirectory:
     def priced(self, price: tuple[float, float]) -> None:
         """Declare a Price in the Suite's variant.yaml, in USD per million input and output tokens."""
         (self.directory / "variant.yaml").write_text(variant_yaml(price=price))
+
+    def declares_only(self, categories: Sequence[Category], thresholds: str = "") -> None:
+        """Declare only `categories` in suite.yaml, with `thresholds`, and drop every other category's cases."""
+        declared = ", ".join(categories)
+        (self.directory / "suite.yaml").write_text(
+            SUITE_YAML.replace("[billing, technical, account, general]", f"[{declared}]") + thresholds
+        )
+        self.cases[:] = [case for case in self.cases if case.expected_category in categories]
+        (self.directory / "golden_dataset.jsonl").write_text("".join(case.model_dump_json() + "\n" for case in self.cases))
 
     def add_cases(self, count: int) -> None:
         """Append `count` cases to the Golden dataset, the categories in turn."""

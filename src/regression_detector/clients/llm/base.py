@@ -12,8 +12,17 @@ from ...domain.models import CallStats, Message
 
 @dataclass(frozen=True)
 class LLMResponse[T: BaseModel]:
-    output: T
+    """An answer in the requested schema, or why the answer isn't one, and what its call took either way."""
+
+    # None when the answer does not parse into the requested schema
+    output: T | None
     stats: CallStats
+    # Why the answer does not parse; None when it does
+    invalid: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.output is None) == (self.invalid is None):
+            raise ValueError("An LLMResponse holds either an output or why there is none")
 
 
 class LLMClient(ABC):
@@ -29,8 +38,8 @@ class LLMClient(ABC):
     async def complete[T: BaseModel](self, messages: Sequence[Message], output_schema: type[T]) -> LLMResponse[T]:
         """Answer the conversation with an instance of `output_schema`.
 
-        Raises InvalidOutputError when the answer does not parse into the
-        schema, and LLMTransportError when no answer arrives.
+        An answer that does not parse into the schema still comes back, with no
+        output and why. Raises LLMTransportError when no answer arrives.
         """
 
     @abstractmethod

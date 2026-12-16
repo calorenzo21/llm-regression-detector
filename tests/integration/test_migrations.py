@@ -320,6 +320,25 @@ def test_upgrade_gives_each_case_stored_before_repeats_its_one_execution_as_its_
     assert (summary.accuracy, summary.avg_latency_ms) == (0.5, 105.0)
 
 
+def test_upgrade_marks_every_run_stored_before_incomplete_runs_as_complete(database_url):
+    _migrated_to(database_url, "0005")
+    with _connection(database_url) as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (id, timestamp, model, prompt_version, prompt_hash, dataset_hash) "
+                "VALUES (:id, '2026-03-01T09:30:00+00:00', 'qwen2.5:7b', 1, 'prompt-hash', 'dataset-hash')"
+            ),
+            {"id": str(uuid.uuid4())},
+        )
+
+    with RunHistory(database_url) as history:
+        history.upgrade()
+        stored = history.latest_run()
+
+    assert stored is not None
+    assert stored.complete is True
+
+
 def test_upgrading_an_upgraded_history_changes_nothing(database_url, factory):
     run = factory({"c1": (Category.ACCOUNT, Category.ACCOUNT)})
     with RunHistory(database_url) as history:

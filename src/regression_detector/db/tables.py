@@ -5,7 +5,7 @@ A change here needs a migration in `migrations/versions/`.
 
 from __future__ import annotations
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, MetaData, Text
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, MetaData, Text, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -51,6 +51,8 @@ class RunRow(Base):
     # and for the Runs that predate Prices.
     price_input_usd_per_mtok: Mapped[float | None]
     price_output_usd_per_mtok: Mapped[float | None]
+    # False for an Incomplete run, which a provider failure stopped: its case results are the cases scored before
+    complete: Mapped[bool] = mapped_column(server_default=true())
 
     case_results: Mapped[list[CaseResultRow]] = relationship(
         cascade="all, delete-orphan",

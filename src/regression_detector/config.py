@@ -53,6 +53,12 @@ class LLMSettings(_Group):
     timeout_seconds: float = Field(default=120, gt=0)
     # The most calls a Run has in flight at once, counting every repeat of every case
     concurrency: int = Field(default=8, ge=1)
+    # A call that failed for a reason that may pass (a timeout, a dropped connection, HTTP 408, 429 or 5xx) is made
+    # again up to this many times, waiting a backoff that starts at the base delay and doubles up to the cap. A
+    # provider's Retry-After replaces the backoff; one longer than the cap stops the retries.
+    max_retries: int = Field(default=3, ge=0)
+    retry_base_delay_seconds: float = Field(default=1, ge=0)
+    retry_max_delay_seconds: float = Field(default=60, ge=0)
 
     @field_validator("ollama_host", mode="before")
     @classmethod

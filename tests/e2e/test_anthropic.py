@@ -1,6 +1,7 @@
 """gate on a Variant whose provider is anthropic, with a fake Messages API at the HTTP edge.
 
-Exit codes: 0 ok or warning, 2 usage error, 4 infrastructure error: no answer, or one outside the schema.
+Exit codes: 0 ok or warning, 2 usage error, 4 infrastructure error: no answer, or one the model didn't finish.
+An answer outside the schema, or a refusal, is an invalid vote.
 """
 
 import json
@@ -68,6 +69,31 @@ def test_the_usage_anthropic_reports_makes_the_candidate_runs_footprint(on_anthr
     assert document["candidate"]["footprint"]["estimated_cost_usd"] == pytest.approx(0.000876)
 
 
+def test_a_classification_outside_the_schema_is_an_invalid_vote_that_keeps_its_usage(on_anthropic, anthropic, gate):
+    classify(on_anthropic, anthropic)
+    anthropic.answers_classification(on_anthropic.cases[0].email, '{"category": "refunds", "summary": "Wants money back."}')
+
+    result = gate("--format", "json")
+
+    document = json.loads(result.stdout)
+    assert document["invalid_votes"] == [{"case_id": "billing-001", "expected": "billing", "votes": [None, None, None]}]
+    # 24 calls of 140 input and 45 output tokens, the invalid ones too
+    assert document["candidate"]["footprint"]["total_tokens"] == 4440
+    assert f"{CLAUDE_MODEL} answered outside the ClassifierOutput schema" in result.stderr
+
+
+def test_a_refusal_is_an_invalid_vote(on_anthropic, anthropic, gate):
+    classify(on_anthropic, anthropic)
+    anthropic.answers_classification(on_anthropic.cases[0].email, "", stop_reason="refusal")
+
+    result = gate("--format", "json")
+
+    assert json.loads(result.stdout)["invalid_votes"] == [
+        {"case_id": "billing-001", "expected": "billing", "votes": [None, None, None]}
+    ]
+    assert f"Case billing-001 voted for no category: {CLAUDE_MODEL} refused to answer" in result.stderr
+
+
 # --- 2: usage error ----------------------------------------------------------
 
 
@@ -91,7 +117,7 @@ def test_a_temperature_on_anthropic_is_a_usage_error_before_any_call(on_anthropi
     assert "anthropic takes no temperature" in result.stderr
 
 
-# --- 4: no answer in the schema ----------------------------------------------
+# --- 4: no answer, or one the model didn't finish ----------------------------
 
 
 @pytest.fixture
@@ -101,24 +127,19 @@ def gate_without_history(on_anthropic, anthropic, run_cli):
     return lambda: run_cli("gate", "email-triage", "--no-history")
 
 
-def test_a_classification_outside_the_schema_stops_the_run(on_anthropic, anthropic, gate_without_history):
-    anthropic.answers_classification(on_anthropic.cases[0].email, '{"category": "refunds", "summary": "Wants money back."}')
+def test_an_answer_cut_off_at_the_adapters_max_tokens_stops_the_run_naming_it(on_anthropic, anthropic, gate_without_history):
+    # A configuration limit, not the Variant's quality: as votes, every cut-off answer would fail its case
+    anthropic.answers_classification(on_anthropic.cases[0].email, '{"category": "billing", "summ', stop_reason="max_tokens")
 
     result = gate_without_history()
 
     assert result.exit_code == 4
-    assert f"{CLAUDE_MODEL} answered outside the ClassifierOutput schema" in result.stderr
+    assert f"{CLAUDE_MODEL} ran out of its 16000 output tokens (MAX_TOKENS) before it finished its answer" in result.stderr
 
 
-@pytest.mark.parametrize(
-    ("stop_reason", "text"),
-    [("refusal", ""), ("max_tokens", '{"category": "billing", "summ')],
-    ids=["refused", "cut off"],
-)
-def test_an_answer_the_model_did_not_finish_stops_the_run_naming_why(
-    on_anthropic, anthropic, gate_without_history, stop_reason, text
-):
-    anthropic.answers_classification(on_anthropic.cases[0].email, text, stop_reason=stop_reason)
+@pytest.mark.parametrize("stop_reason", ["pause_turn", "tool_use"])
+def test_an_answer_the_model_paused_stops_the_run_naming_why(on_anthropic, anthropic, gate_without_history, stop_reason):
+    anthropic.answers_classification(on_anthropic.cases[0].email, "", stop_reason=stop_reason)
 
     result = gate_without_history()
 

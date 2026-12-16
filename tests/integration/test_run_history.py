@@ -73,6 +73,16 @@ def test_a_run_reads_back_with_the_price_of_its_variant(history, factory):
     assert stored == run
 
 
+def test_an_incomplete_run_reads_back_incomplete(history, factory):
+    run = factory({"c1": (B, B)}).model_copy(update={"complete": False})
+
+    history.save(run)
+    stored = history.latest_run()
+
+    assert stored.complete is False
+    assert stored == run
+
+
 def _at(run, day: int):
     return run.model_copy(update={"timestamp": datetime(2026, 1, day, tzinfo=UTC)})
 
