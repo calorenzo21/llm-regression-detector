@@ -67,9 +67,11 @@ escribe `promote`:
    el Baseline describa siempre la Variant que shipea main.
 3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
 
-El Baseline de email-triage sale de un Run de CI, para que el Footprint del comentario del PR compare
-latencias en el mismo hardware (en local salen ~30 s más bajas por llamada). Para promover uno, descarga
-el artifact `eval-report` del job y pásale su JSON a `promote`:
+Conviene que el Baseline de email-triage salga de un Run de CI, para que el Footprint del comentario del PR
+compare latencias en el mismo hardware (en local salen ~30 s más bajas por llamada). El actual salió de un Run
+local, el que añadió el Judge, así que hasta que se re-promueva desde CI el Footprint muestra la CPU del runner
+como latencia de más; la latencia no es una Signal, y la decisión del gate no cambia. Para promover un Run de
+CI, descarga el artifact `eval-report` del job y pásale su JSON a `promote`:
 
 ```bash
 gh run download <run-id> -n eval-report -D /tmp/eval-report
