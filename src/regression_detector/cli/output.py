@@ -122,11 +122,15 @@ class TextOutput:
                 f"{run.timestamp:%Y-%m-%d %H:%M}",
                 run.model,
                 f"v{run.prompt_version}",
-                f"{run.accuracy:.2%}",
+                f"{run.accuracy:.2%}" + ("" if run.complete else "*"),
                 f"{run.avg_summary_score:.2f}" if run.avg_summary_score is not None else "-",
                 f"{run.avg_latency_ms:,.0f} ms" if run.avg_latency_ms is not None else "-",
             )
         self._console.print(table)
+        if not all(run.complete for run in runs):
+            self._console.print(
+                "* Incomplete run: a provider failure stopped it, so its accuracy covers only the cases scored before."
+            )
 
     def drift(self, check: DriftCheck) -> None:
         if check.moving_average is None:

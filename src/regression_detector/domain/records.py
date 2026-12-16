@@ -63,6 +63,8 @@ class RunRecord(BaseModel):
     source_commit: str | None
     suite: SuiteRecord
     variant: VariantRecord
+    # False for an Incomplete run, which Promotion refuses. A Baseline file leaves it out: a Baseline is complete.
+    complete: bool = True
     cases: tuple[CaseOutcome, ...]
 
     @classmethod
@@ -75,6 +77,7 @@ class RunRecord(BaseModel):
             source_commit=run.source_commit,
             suite=SuiteRecord.of(suite),
             variant=VariantRecord.of(variant),
+            complete=run.complete,
             cases=tuple(CaseOutcome.model_validate(case.model_dump(include=outcome_fields)) for case in run.result_cases),
         )
 

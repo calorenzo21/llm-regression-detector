@@ -11,14 +11,15 @@ from ..domain.baseline_gate import GateResult, gate_against_baseline
 from ..domain.models import Run
 from ..domain.records import RunRecord, SuiteRecord, VariantRecord
 from ..domain.suite import Suite, Variant
+from ..exceptions import IncompleteRunError, InfrastructureError
 from ..reporting.html import render_gate_report
 from ..reporting.json_report import gate_document
 from ..repositories.baseline_file import BASELINE_FILE, read_baseline
 from ..repositories.git import source_commit
-from ..repositories.reports import write_report
+from ..repositories.reports import remove_reports, write_report
 from ..repositories.run_history import RunHistory
 from ..repositories.suite_files import VARIANT_FILE, load_suite, load_variant, suite_directory
-from .evaluation import evaluate_variant
+from .evaluation import Evaluation, evaluate_variant
 from .summaries import CaseProgress, GateReports, SuiteEvaluationStart, SuiteGateSummary
 
 
@@ -61,9 +62,14 @@ class SuiteGate:
         stored_baseline = read_baseline(directory / BASELINE_FILE)
         if history is not None:
             history.check_migrated()
+        # A gate that stops before it decides must leave no report of an earlier one, which would claim its Gate status
+        remove_reports(*_report_paths(request.out_dir, suite).values())
 
-        candidate_run = await self._evaluate(suite, variant, directory, observer)
+        evaluation = await self._evaluate(suite, variant, directory, observer)
+        candidate_run = evaluation.run
         candidate = RunRecord.of_run(candidate_run, suite, variant)
+        if evaluation.stopped_by is not None:
+            raise _keep_incomplete(request.out_dir, suite, candidate_run, candidate, history, evaluation.stopped_by)
         result = gate_against_baseline(stored_baseline, candidate, suite.categories, suite.thresholds)
         # An outdated Baseline is reported as none: nothing in it can be read
         baseline = stored_baseline if isinstance(stored_baseline, RunRecord) else None
@@ -80,8 +86,9 @@ class SuiteGate:
             saved=history is not None,
         )
 
-    async def _evaluate(self, suite: Suite, variant: Variant, directory: Path, observer: SuiteGateObserver) -> Run:
-        """The Candidate run, with what it measured and evaluated, the Price it was estimated at, and the commit it ran on."""
+    async def _evaluate(self, suite: Suite, variant: Variant, directory: Path, observer: SuiteGateObserver) -> Evaluation:
+        """The Candidate run, with what it measured and evaluated, the Price it was estimated at, and the commit it ran on,
+        and the failure that stopped it, if one did."""
         observer.evaluation_started(
             SuiteEvaluationStart(
                 SuiteRecord.of(suite),
@@ -91,7 +98,7 @@ class SuiteGate:
             )
         )
         async with self._llm_for(variant) as llm:
-            run = await evaluate_variant(
+            evaluation = await evaluate_variant(
                 variant.prompt,
                 suite.golden_dataset,
                 llm,
@@ -100,7 +107,7 @@ class SuiteGate:
                 concurrency=self._concurrency,
                 on_case=observer.case_evaluated,
             )
-        return run.model_copy(
+        run = evaluation.run.model_copy(
             update={
                 "suite": suite.name,
                 "suite_version": suite.version,
@@ -110,6 +117,37 @@ class SuiteGate:
                 "source_commit": source_commit(directory),
             }
         )
+        return Evaluation(run=run, stopped_by=evaluation.stopped_by)
+
+
+def _report_paths(out_dir: Path, suite: Suite) -> dict[str, Path]:
+    """Where a gate of `suite` writes its JSON and HTML reports."""
+    return {"json": out_dir / f"{suite.name}.json", "html": out_dir / f"{suite.name}.html"}
+
+
+def _keep_incomplete(
+    out_dir: Path,
+    suite: Suite,
+    candidate_run: Run,
+    candidate: RunRecord,
+    history: RunHistory | None,
+    stopped_by: InfrastructureError,
+) -> IncompleteRunError:
+    """Keep an Incomplete run in its JSON report, which claims no Gate status, and in `history` unless it is None, and
+    return the error that says so.
+
+    A Run that scored no case keeps nothing: it has no result to keep.
+    """
+    scored = f"The Run stopped with {len(candidate.cases)} of {len(suite.golden_dataset.cases)} cases scored"
+    if not candidate.cases:
+        return IncompleteRunError(f"{stopped_by}. {scored}, so there is no gate decision. Nothing was kept.")
+    document = gate_document(candidate, None, GateResult())
+    json_path = write_report(_report_paths(out_dir, suite)["json"], json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    kept = f"{json_path} keeps it"
+    if history is not None:
+        history.save(candidate_run)
+        kept = f"{json_path} and Run history keep it"
+    return IncompleteRunError(f"{stopped_by}. {scored}, so there is no gate decision. {kept} as an incomplete Run.")
 
 
 def _write_reports(
@@ -121,12 +159,13 @@ def _write_reports(
     result: GateResult,
 ) -> GateReports:
     """The JSON report, always, and the HTML report when there is a Baseline to compare with."""
+    paths = _report_paths(out_dir, suite)
     document = gate_document(candidate, baseline, result)
-    json_path = write_report(out_dir / f"{suite.name}.json", json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    json_path = write_report(paths["json"], json.dumps(document, indent=2, ensure_ascii=False) + "\n")
     html_path = None
     if baseline is not None and result.comparison is not None:
         emails = {case.id: case.email for case in suite.golden_dataset.cases}
         summaries = {case.case_id: case.predicted_summary for case in candidate_run.result_cases}
         html = render_gate_report(candidate, baseline, result.comparison, emails, summaries)
-        html_path = write_report(out_dir / f"{suite.name}.html", html)
+        html_path = write_report(paths["html"], html)
     return GateReports(json=json_path, html=html_path)

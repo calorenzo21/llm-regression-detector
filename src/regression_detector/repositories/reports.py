@@ -19,6 +19,17 @@ def write_report(path: Path, content: str) -> Path:
     return path
 
 
+def remove_reports(*paths: Path) -> None:
+    """Remove each report file in `paths` that exists, so a report never outlives the gate that wrote it."""
+    for path in paths:
+        if not path.is_file():
+            continue
+        try:
+            path.unlink()
+        except OSError as error:
+            raise ReportError(f"Could not remove the previous report {path}: {error.strerror or error}.") from error
+
+
 def read_run_file(path: Path) -> GatedRun:
     """The Candidate run in `path`, a JSON report the gate wrote. Raises RunFileError for any other file."""
     try:

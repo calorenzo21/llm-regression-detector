@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from types import TracebackType
 from typing import Self
 
-from sqlalchemy import Float, Integer, cast, func, select
+from sqlalchemy import Float, Integer, cast, func, select, true
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, selectinload
 
@@ -74,8 +74,8 @@ class RunHistory:
             ).first()
             return _to_run(row) if row is not None else None
 
-    def summaries(self, limit: int) -> list[RunSummary]:
-        """The latest `limit` stored Runs without their cases, the oldest first.
+    def summaries(self, limit: int, only_complete: bool = False) -> list[RunSummary]:
+        """The latest `limit` stored Runs without their cases, the oldest first; `only_complete` leaves out Incomplete runs.
 
         Accuracy and the averages are derived from the case results and their
         votes by the query, never stored, so they have one source of truth. The
@@ -98,9 +98,11 @@ class RunHistory:
                 cast(func.avg(cast(CaseResultRow.success, Integer)), Float).label("accuracy"),
                 cast(func.avg(CaseResultRow.summary_score), Float).label("avg_summary_score"),
                 latency.c.avg_latency_ms,
+                RunRow.complete,
             )
             .join(RunRow.case_results)
             .outerjoin(latency, latency.c.run_id == RunRow.id)
+            .where(RunRow.complete if only_complete else true())
             .group_by(RunRow.id, latency.c.avg_latency_ms)
             .order_by(RunRow.timestamp.desc())
             .limit(limit)
@@ -160,6 +162,7 @@ def _to_row(run: Run) -> RunRow:
         source_commit=run.source_commit,
         price_input_usd_per_mtok=run.price.input_usd_per_mtok if run.price is not None else None,
         price_output_usd_per_mtok=run.price.output_usd_per_mtok if run.price is not None else None,
+        complete=run.complete,
         case_results=[_to_case_row(case) for case in run.result_cases],
     )
 
@@ -188,6 +191,7 @@ def _to_run(row: RunRow) -> Run:
             "provider": row.provider,
             "source_commit": row.source_commit,
             "price": _to_price(row),
+            "complete": row.complete,
             "result_cases": [CaseResult.model_validate(case, from_attributes=True) for case in row.case_results],
         }
     )

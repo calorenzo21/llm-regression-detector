@@ -188,6 +188,8 @@ class Run(BaseModel):
     # The Price the Variant declared, which with each case's tokens gives the Estimated cost.
     # None when it declared none, and for the Runs stored before Prices existed.
     price: Price | None = None
+    # False for an Incomplete run: a provider failure stopped it, and its cases are the ones scored before
+    complete: bool = True
     result_cases: list[CaseResult]
 
 
@@ -318,6 +320,8 @@ class RunSummary(BaseModel):
     accuracy: float
     avg_summary_score: float | None
     avg_latency_ms: float | None
+    # False for an Incomplete run, whose accuracy covers only the cases scored before it stopped
+    complete: bool = True
 
 
 # ======================================

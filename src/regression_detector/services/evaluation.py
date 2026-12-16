@@ -20,7 +20,16 @@ from ..domain.models import (
     Run,
     Vote,
 )
+from ..exceptions import InfrastructureError
 from .summaries import CaseProgress
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """A Run, and the provider failure that stopped it before every case was scored: None when the Run is complete."""
+
+    run: Run
+    stopped_by: InfrastructureError | None = None
 
 
 @dataclass(frozen=True)
@@ -68,7 +77,7 @@ async def evaluate_variant(
     concurrency: int,
     judge: LLMClient | None = None,
     on_case: Callable[[CaseProgress], None] | None = None,
-) -> Run:
+) -> Evaluation:
     """Classify each case of the Golden dataset `repeats` times, each repeat a vote, and return the Run.
 
     A repeat whose answer doesn't parse, or names none of the Suite's
@@ -79,8 +88,10 @@ async def evaluate_variant(
     Golden dataset's order, whatever order they finish in.
 
     The Run is built entirely in memory and storing it is the caller's
-    decision, so a Run exists complete or not at all: the first call that
-    fails cancels the others. `on_case` is called as each case is scored.
+    decision. The first call that fails for good, its retries spent, stops
+    the Run: the cases still running are cancelled, and the Run keeps the
+    cases already scored and is marked incomplete. `on_case` is called as
+    each case is scored.
     """
     run_id = uuid.uuid4()
     calls = asyncio.Semaphore(concurrency)
@@ -131,16 +142,17 @@ async def evaluate_variant(
         return result.model_copy(update={"predicted_summary": summary, "summary_score": summary_score})
 
     tasks = [asyncio.create_task(evaluate_case(case)) for case in dataset.cases]
+    stopped_by = None
     try:
-        result_cases = await asyncio.gather(*tasks)
+        await asyncio.gather(*tasks)
+    except InfrastructureError as error:
+        stopped_by = error
+        await _cancel(tasks)
     except BaseException:
-        # No call outlives the Run: the client closes once it returns
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await _cancel(tasks)
         raise
 
-    return Run(
+    run = Run(
         id=run_id,
         timestamp=datetime.now(UTC),
         model=llm.model,
@@ -148,5 +160,16 @@ async def evaluate_variant(
         prompt_hash=prompt_config.hash,
         dataset_hash=dataset.hash,
         judge_model=judge.model if judge is not None else None,
-        result_cases=result_cases,
+        complete=stopped_by is None,
+        # The cases scored before a failure stopped the Run, in the Golden dataset's order
+        result_cases=[task.result() for task in tasks if not task.cancelled() and task.exception() is None],
     )
+    return Evaluation(run=run, stopped_by=stopped_by)
+
+
+async def _cancel(tasks: list[asyncio.Task[CaseResult]]) -> None:
+    """Cancel every task still running and wait for them: no call outlives the Run, since the client closes once it
+    returns."""
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)

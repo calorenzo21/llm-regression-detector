@@ -39,6 +39,10 @@ class UnfinishedAnswerError(InfrastructureError):
     budget, so the answer can't count as a vote."""
 
 
+class IncompleteRunError(InfrastructureError):
+    """A provider failure stopped the Run before every case was scored, so there is no gate decision."""
+
+
 class ReportError(InfrastructureError):
     """A report could not be written where it was asked for."""
 

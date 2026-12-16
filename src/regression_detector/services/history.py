@@ -17,6 +17,9 @@ def list_runs(history: RunHistory, limit: int) -> list[RunSummary]:
 
 
 def check_drift(history: RunHistory, config: DriftConfig) -> DriftCheck:
-    """Drift as the moving average of accuracy over the last `config.window` stored Runs."""
-    summaries = history.summaries(limit=config.window)
+    """Drift as the moving average of accuracy over the last `config.window` complete stored Runs.
+
+    An Incomplete run is left out: its accuracy covers only some of the cases.
+    """
+    summaries = history.summaries(limit=config.window, only_complete=True)
     return DriftCheck.of([run.accuracy for run in summaries], config)
