@@ -22,10 +22,10 @@ suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> 
 
 ## Quickstart
 
-Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con un modelo descargado (`ollama pull qwen2.5:7b`).
+Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con los modelos de email-triage
+descargados: el de su Variant y el de su Judge (`ollama pull qwen2.5:7b && ollama pull llama3.2:3b`).
 Una Variant o un Judge con `provider: anthropic` corren en el API de Anthropic y necesitan la key en
-`LLM__ANTHROPIC_API_KEY`. El Judge de email-triage corre en `claude-sonnet-5-5`, así que gatear esa Suite necesita
-la key aunque su Variant sea de Ollama.
+`LLM__ANTHROPIC_API_KEY`.
 
 ```bash
 make setup                                                     # dependencias en Python 3.12 + git hooks
@@ -117,11 +117,14 @@ rúbrica, su provider y su modelo (por defecto `anthropic` y `claude-sonnet-5-5`
 scorers:
   category: exact-match
   judge:
-    provider: anthropic
-    model: claude-sonnet-5-5
+    provider: ollama
+    model: llama3.2:3b
     rubric: |
       Eres un evaluador estricto de resúmenes...
 ```
+
+email-triage lo declara en Ollama mientras CI no tenga una key de Anthropic: `llama3.2:3b` es de otra familia que el
+`qwen2.5:7b` de su Variant y cabe en el CPU del runner.
 
 - **Forma parte de la Suite version.** Cambiar la rúbrica, el provider o el modelo cambia lo que se mide: los scores
   de otro Judge no se comparan con los del Baseline, y `gate` sale con `3` hasta que se promueve un Run nuevo. Un
@@ -253,9 +256,10 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda ~15-25 min en el CPU
+`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda decenas de minutos en el CPU
 del runner; se lanza sobre una rama con `gh workflow run eval-regression-gate --ref <rama>`. Corre
-`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, contra
+`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, con el Judge que declara `suite.yaml`
+(descarga los modelos de Ollama de los dos), contra
 `suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
 reportes como artifact, comenta el PR abierto de la rama y **falla el job con cualquier salida distinta de 0**:
 crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
@@ -264,21 +268,20 @@ aparte, en `ci.yml`, en cada PR.
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
 ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
 `host.docker.internal`. En Linux, añade `--add-host=host.docker.internal:host-gateway`, y con un uid distinto de
-1000, `--user "$(id -u):$(id -g)"`. Una Variant o un Judge de Anthropic, como el de email-triage, necesitan además
+1000, `--user "$(id -u):$(id -g)"`. Una Variant o un Judge de Anthropic necesitan además
 `-e LLM__ANTHROPIC_API_KEY`, que sin valor toma la key del shell.
 
 ```bash
 docker build -t regression-detector .
 mkdir -p reports
-docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 -e LLM__ANTHROPIC_API_KEY \
+docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
   -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
   regression-detector gate email-triage --no-history
 ```
 
 `compose.yaml` añade Postgres para el historial de runs: cada `docker compose run` del detector espera a Postgres
 y aplica `db upgrade` antes del comando. Llega al Ollama de esta máquina salvo que `LLM__OLLAMA_HOST` nombre otro;
-la key de Anthropic, que necesitan el Judge de email-triage y cualquier Variant de Anthropic, sale del shell o del
-`.env` del repo.
+la key de Anthropic, si una Variant o un Judge la necesitan, sale del shell o del `.env` del repo.
 
 ```bash
 docker compose run --rm detector gate email-triage             # db upgrade y luego gate; el Run queda en Postgres

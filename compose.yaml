@@ -10,8 +10,8 @@
 # The Suites are mounted read-only from ./suites and the reports land in
 # ./reports. The detector reaches the Ollama on this machine, unless
 # LLM__OLLAMA_HOST names another. LLM__ANTHROPIC_API_KEY, for a Variant or a
-# Judge on Anthropic, as email-triage's Judge is, comes from the shell that runs
-# compose, or from the repo's .env, which git ignores; never from this file.
+# Judge on Anthropic, comes from the shell that runs compose, or from the repo's
+# .env, which git ignores; never from this file.
 #
 # The image is built from this repo the first time and never pulled, since no
 # registry has it. After changing the code, rebuild it with `docker compose build`.

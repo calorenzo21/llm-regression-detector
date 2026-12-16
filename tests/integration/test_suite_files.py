@@ -222,7 +222,8 @@ def test_the_committed_email_triage_suite_and_variant_load():
     assert len(suite.golden_dataset.cases) == 40
     assert suite.thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
     assert suite.scorers.judge is not None
-    assert (suite.scorers.judge.provider, suite.scorers.judge.model) == (Provider.ANTHROPIC, "claude-sonnet-5-5")
+    # On Ollama while CI has no Anthropic key, on another model family than the Variant's
+    assert (suite.scorers.judge.provider, suite.scorers.judge.model) == (Provider.OLLAMA, "llama3.2:3b")
     assert variant.prompt_file == "prompts/classifier_v1.yaml"
 
 
