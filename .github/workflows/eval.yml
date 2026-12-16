@@ -32,6 +32,9 @@ jobs:
       # On the runner's CPU, more calls in flight don't finish sooner: they
       # share it, and each one's wait counts toward its deadline.
       LLM__CONCURRENCY: "1"
+      # A stalled call already took 300 s: one retry, so a single stuck case
+      # can't take the job past its timeout before the gate exits 4.
+      LLM__MAX_RETRIES: "1"
       # Every uv command, including `uv run`, installs exactly what uv.lock
       # pins. Python 3.12 comes from .python-version.
       UV_FROZEN: "1"

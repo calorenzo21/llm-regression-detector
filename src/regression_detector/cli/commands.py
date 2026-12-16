@@ -10,7 +10,7 @@ import asyncio
 import logging
 import shlex
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import IntEnum
@@ -69,9 +69,11 @@ LOG_HANDLER = "regression-detector"
 
 @dataclass(frozen=True)
 class Runtime:
-    """What a caller can swap under the CLI, handed in as Click's context object: the network under every client."""
+    """What a caller can swap under the CLI, handed in as Click's context object: the network under every client, and
+    what their retries wait on."""
 
     transport: httpx2.AsyncBaseTransport | None = None
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
 app = typer.Typer(
@@ -96,7 +98,7 @@ class _Invocation:
 
     settings: Settings
     output: Output
-    transport: httpx2.AsyncBaseTransport | None
+    runtime: Runtime
 
 
 @app.command()
@@ -122,7 +124,7 @@ def gate(
     ) as cli:
         request = SuiteGateRequest(suite=suite, variant=variant, out_dir=out_dir)
         observer = cli.output.suite_gate_observer()
-        suite_gate = make_suite_gate(cli.settings, transport=cli.transport)
+        suite_gate = make_suite_gate(cli.settings, transport=cli.runtime.transport, sleep=cli.runtime.sleep)
 
         async def run_gate() -> SuiteGateSummary:
             if no_history:
@@ -223,7 +225,7 @@ def _invocation(
     exit_code_for: Callable[[RegressionDetectorError], int] = lambda error: EXIT_ERROR,
     unexpected_exit: int | None = None,
 ) -> Iterator[_Invocation]:
-    """The entry point every command goes through: logging, then settings, output and the transport under the clients.
+    """The entry point every command goes through: logging, then settings, output and what runs under the clients.
 
     A project error is logged and exits with `exit_code_for` it, 1 by default.
     Any other exception is a bug: it crashes the command, or, given an
@@ -234,7 +236,7 @@ def _invocation(
     runtime = ctx.obj if isinstance(ctx.obj, Runtime) else Runtime()
     try:
         # Read before any client exists, so .env shapes every client
-        yield _Invocation(_load_settings(), make_output(output_format), runtime.transport)
+        yield _Invocation(_load_settings(), make_output(output_format), runtime)
     except RunHistoryNotMigratedError as error:
         logger.error("%s Apply the migrations with `%s`.", error, _upgrade_command(ctx))
         raise typer.Exit(exit_code_for(error)) from error

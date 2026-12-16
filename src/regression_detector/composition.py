@@ -1,14 +1,17 @@
 """The composition root: the one place where settings become clients and use cases.
 
 Every factory takes an optional httpx2 transport. In production it is None and
-the clients talk to the network; the end-to-end tests pass a scripted fake.
+the clients talk to the network; the end-to-end tests pass a scripted fake. The
+LLM factories also take what retries wait on: asyncio.sleep in production, and
+a clock that records each wait in the end-to-end tests.
 """
 
+import asyncio
 from collections.abc import Callable
 
 import httpx2
 
-from .clients.llm import AnthropicClient, LLMClient, OllamaClient
+from .clients.llm import AnthropicClient, LLMClient, OllamaClient, RetryPolicy, Sleep
 from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
 from .domain.metrics import DriftConfig
@@ -18,7 +21,22 @@ from .repositories.run_history import RunHistory
 from .services import SuiteGate
 
 
-def make_variant_client(settings: Settings, variant: Variant, transport: httpx2.AsyncBaseTransport | None = None) -> LLMClient:
+def make_retry_policy(settings: Settings, sleep: Sleep = asyncio.sleep) -> RetryPolicy:
+    """How every LLM call, the Judge's too, retries a failure that may pass."""
+    return RetryPolicy(
+        max_retries=settings.llm.max_retries,
+        base_delay_seconds=settings.llm.retry_base_delay_seconds,
+        max_delay_seconds=settings.llm.retry_max_delay_seconds,
+        sleep=sleep,
+    )
+
+
+def make_variant_client(
+    settings: Settings,
+    variant: Variant,
+    transport: httpx2.AsyncBaseTransport | None = None,
+    sleep: Sleep = asyncio.sleep,
+) -> LLMClient:
     """The LLM a Variant declares: its provider's adapter, on its model, with its parameters."""
     match variant.provider:
         case Provider.ANTHROPIC:
@@ -31,6 +49,7 @@ def make_variant_client(settings: Settings, variant: Variant, transport: httpx2.
                 model=variant.model,
                 timeout_seconds=settings.llm.timeout_seconds,
                 transport=transport,
+                retry=make_retry_policy(settings, sleep),
             )
         case Provider.OLLAMA:
             return OllamaClient(
@@ -39,23 +58,30 @@ def make_variant_client(settings: Settings, variant: Variant, transport: httpx2.
                 timeout_seconds=settings.llm.timeout_seconds,
                 transport=transport,
                 temperature=variant.parameters.temperature,
+                retry=make_retry_policy(settings, sleep),
             )
 
 
-def make_suite_gate(settings: Settings, transport: httpx2.AsyncBaseTransport | None = None) -> SuiteGate:
+def make_suite_gate(
+    settings: Settings, transport: httpx2.AsyncBaseTransport | None = None, sleep: Sleep = asyncio.sleep
+) -> SuiteGate:
     """A gate for Suites, which builds each Variant's LLM client once it has read the Variant."""
     return SuiteGate(
-        lambda variant: make_variant_client(settings, variant, transport=transport), concurrency=settings.llm.concurrency
+        lambda variant: make_variant_client(settings, variant, transport=transport, sleep=sleep),
+        concurrency=settings.llm.concurrency,
     )
 
 
-def make_judge_client(settings: Settings, transport: httpx2.AsyncBaseTransport | None = None) -> LLMClient:
-    """The Judge's LLM: on the classifier's provider, with the Judge's own model and timeout."""
+def make_judge_client(
+    settings: Settings, transport: httpx2.AsyncBaseTransport | None = None, sleep: Sleep = asyncio.sleep
+) -> LLMClient:
+    """The Judge's LLM: on the classifier's provider, with the Judge's own model and timeout, and the same retries."""
     return OllamaClient(
         host=str(settings.llm.ollama_host),
         model=settings.judge.model or settings.llm.model,
         timeout_seconds=settings.judge.timeout_seconds,
         transport=transport,
+        retry=make_retry_policy(settings, sleep),
     )
 
 

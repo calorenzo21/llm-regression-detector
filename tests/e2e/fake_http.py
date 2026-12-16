@@ -11,7 +11,7 @@ import asyncio
 import json
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from itertools import cycle, repeat
+from itertools import chain, cycle, repeat
 from typing import Any
 
 import httpx2
@@ -36,6 +36,8 @@ class _Reply:
     delay_seconds: float = 0
     # A whole body sent in place of Ollama's JSON, as a proxy in front of it might
     proxy_body: str | None = None
+    # The Retry-After header of an HTTP error
+    retry_after: str | None = None
 
 
 class FakeOllama:
@@ -86,6 +88,34 @@ class FakeOllama:
         """Answer the classification of `email` with `body` alone, not Ollama's JSON, as a proxy in front of it might."""
         self._classifications[email] = repeat(_Reply(status=status, proxy_body=body))
 
+    def rate_limits(self, email: str, retry_after: str, times: int = 1) -> None:
+        """Answer the classification of `email` with a 429 and `retry_after` `times` times, then as it was scripted."""
+        self._first(email, _Reply(content="rate limited", status=429, retry_after=retry_after), times)
+
+    def stalls(self, email: str, seconds: float, times: int = 1) -> None:
+        """Take `seconds` to answer the classification of `email` `times` times, then answer as it was scripted."""
+        self._first(email, _Reply(content="{}", delay_seconds=seconds), times)
+
+    def drops_connection(self, email: str, times: int = 1) -> None:
+        """Drop the connection of the classification of `email` `times` times, then answer as it was scripted."""
+        self._first(email, _Reply(error=httpx2.RemoteProtocolError("Server disconnected without sending a response.")), times)
+
+    def fails_with(self, email: str, status: int, times: int | None = None) -> None:
+        """Answer the classification of `email` with HTTP `status` `times` times, then as scripted; always without `times`."""
+        reply = _Reply(content=f"scripted HTTP {status}", status=status)
+        if times is None:
+            self._classifications[email] = repeat(reply)
+        else:
+            self._first(email, reply, times)
+
+    def calls(self, email: str) -> int:
+        """How many chats classified `email`."""
+        return sum(1 for chat in self.chats if chat["messages"][-1]["content"] == email and "category" in _requested(chat))
+
+    def _first(self, email: str, reply: _Reply, times: int) -> None:
+        """Send `reply` `times` times before the replies scripted for `email`."""
+        self._classifications[email] = chain(repeat(reply, times), self._classifications[email])
+
     def judges(self, summary: str, score: int, after_seconds: float = 0) -> None:
         """Grade every Judge chat about `summary` with `score`."""
         self._verdicts[summary] = _Reply(
@@ -99,7 +129,7 @@ class FakeOllama:
         chat = json.loads(request.content)
         self.chats.append(chat)
         last_message = chat["messages"][-1]["content"]
-        requested = chat.get("format", {}).get("properties", {})
+        requested = _requested(chat)
 
         if "category" in requested:
             replies = self._classifications.get(last_message)
@@ -122,7 +152,7 @@ class FakeOllama:
         if reply.proxy_body is not None:
             return httpx2.Response(reply.status, text=reply.proxy_body)
         if reply.status != 200:
-            return httpx2.Response(reply.status, json={"error": reply.content})
+            return httpx2.Response(reply.status, json={"error": reply.content}, headers=_retry_after(reply.retry_after))
         return httpx2.Response(
             200,
             json={
@@ -149,6 +179,8 @@ class _Message:
     delay_seconds: float = 0
     # A whole body sent in place of the API's JSON, as a proxy in front of it might
     proxy_body: str | None = None
+    # The Retry-After header of an API error
+    retry_after: str | None = None
 
 
 class FakeAnthropic:
@@ -163,28 +195,57 @@ class FakeAnthropic:
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
         self.requests: list[dict[str, Any]] = []
-        self._classifications: dict[str, _Message] = {}
+        self._classifications: dict[str, Iterator[_Message]] = {}
 
     def classifies(self, email: str, category: str, summary: str = "A one-line summary.", after_seconds: float = 0) -> None:
-        self._classifications[email] = _Message(
-            text=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds
+        self._classifications[email] = repeat(
+            _Message(text=json.dumps({"category": category, "summary": summary}), delay_seconds=after_seconds)
         )
 
     def answers_classification(self, email: str, text: str, stop_reason: str = "end_turn") -> None:
         """Answer the classification of `email` with raw text, valid or not, and why the model stopped."""
-        self._classifications[email] = _Message(text=text, stop_reason=stop_reason)
+        self._classifications[email] = repeat(_Message(text=text, stop_reason=stop_reason))
 
     def refuses_classification(self, email: str, status: int, error_type: str, message: str) -> None:
         """Answer with an API error, as the API does for a bad key, an unknown model or an overload."""
-        self._classifications[email] = _Message(text=message, status=status, error_type=error_type)
+        self._classifications[email] = repeat(_Message(text=message, status=status, error_type=error_type))
 
     def fails_classification(self, email: str, error: httpx2.HTTPError) -> None:
         """Raise `error` in the transport, as a dropped connection or a timeout would."""
-        self._classifications[email] = _Message(error=error)
+        self._classifications[email] = repeat(_Message(error=error))
 
     def answers_classification_as_a_proxy(self, email: str, status: int, body: str) -> None:
         """Answer the classification of `email` with `body` alone, not the API's JSON, as a proxy in front of it might."""
-        self._classifications[email] = _Message(status=status, proxy_body=body)
+        self._classifications[email] = repeat(_Message(status=status, proxy_body=body))
+
+    def rate_limits(self, email: str, retry_after: str, times: int = 1) -> None:
+        """Answer the classification of `email` with a 429 and `retry_after` `times` times, then as it was scripted."""
+        reply = _Message(text="Rate limited", status=429, error_type="rate_limit_error", retry_after=retry_after)
+        self._first(email, reply, times)
+
+    def stalls(self, email: str, seconds: float, times: int = 1) -> None:
+        """Take `seconds` to answer the classification of `email` `times` times, then answer as it was scripted."""
+        self._first(email, _Message(text="{}", delay_seconds=seconds), times)
+
+    def drops_connection(self, email: str, times: int = 1) -> None:
+        """Drop the connection of the classification of `email` `times` times, then answer as it was scripted."""
+        self._first(email, _Message(error=httpx2.RemoteProtocolError("Server disconnected without sending a response.")), times)
+
+    def fails_with(self, email: str, status: int, times: int | None = None) -> None:
+        """Answer the classification of `email` with HTTP `status` `times` times, then as scripted; always without `times`."""
+        reply = _Message(text=f"scripted HTTP {status}", status=status, error_type=_ERROR_TYPES.get(status, "api_error"))
+        if times is None:
+            self._classifications[email] = repeat(reply)
+        else:
+            self._first(email, reply, times)
+
+    def calls(self, email: str) -> int:
+        """How many messages classified `email`."""
+        return sum(1 for request in self.requests if request["messages"][-1]["content"] == email)
+
+    def _first(self, email: str, reply: _Message, times: int) -> None:
+        """Send `reply` `times` times before the replies scripted for `email`."""
+        self._classifications[email] = chain(repeat(reply, times), self._classifications[email])
 
     async def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.headers.get("authorization") != f"Bearer {self.api_key}":
@@ -197,7 +258,8 @@ class FakeAnthropic:
 
         requested = body.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
         last_message = body["messages"][-1]["content"]
-        reply = self._classifications.get(last_message) if "category" in requested else None
+        replies = self._classifications.get(last_message) if "category" in requested else None
+        reply = next(replies) if replies is not None else None
         if reply is None:
             pytest.fail(f"Unscripted Anthropic message for schema {sorted(requested)}: {last_message[:80]!r}")
         await asyncio.sleep(reply.delay_seconds)
@@ -206,7 +268,7 @@ class FakeAnthropic:
         if reply.proxy_body is not None:
             return httpx2.Response(reply.status, text=reply.proxy_body)
         if reply.status != 200:
-            return _anthropic_error(reply.status, reply.error_type, reply.text)
+            return _anthropic_error(reply.status, reply.error_type, reply.text, reply.retry_after)
         return httpx2.Response(
             200,
             json={
@@ -225,6 +287,10 @@ class FakeAnthropic:
         )
 
 
+# The type the Messages API names an error of each status with
+_ERROR_TYPES = {400: "invalid_request_error", 404: "not_found_error", 429: "rate_limit_error", 529: "overloaded_error"}
+
+
 def _invalid_request(body: dict[str, Any]) -> str | None:
     """Why the real API would answer `body` with a 400, among the mistakes an adapter can make."""
     for parameter in ("temperature", "top_p", "top_k"):
@@ -236,11 +302,22 @@ def _invalid_request(body: dict[str, Any]) -> str | None:
     return None
 
 
-def _anthropic_error(status: int, error_type: str, message: str) -> httpx2.Response:
+def _anthropic_error(status: int, error_type: str, message: str, retry_after: str | None = None) -> httpx2.Response:
     return httpx2.Response(
         status,
         json={"type": "error", "error": {"type": error_type, "message": message}, "request_id": "req_01FakeRequest"},
+        headers=_retry_after(retry_after),
     )
+
+
+def _retry_after(value: str | None) -> dict[str, str]:
+    return {"retry-after": value} if value is not None else {}
+
+
+def _requested(chat: dict[str, Any]) -> dict[str, Any]:
+    """The properties of the schema an Ollama chat asks its answer in."""
+    properties: dict[str, Any] = chat.get("format", {}).get("properties", {})
+    return properties
 
 
 class FakeSlackWebhook:

@@ -21,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 from ...domain.models import CallStats, Message
 from ...exceptions import LLMTransportError, UnfinishedAnswerError
 from .base import LLMClient, LLMResponse
+from .retry import RetryPolicy, TransientError, is_transient, retry_after
 
 API_URL = "https://api.anthropic.com"
 # Room for a short answer after the adaptive thinking that current Claude models run by
@@ -35,25 +36,26 @@ class AnthropicClient(LLMClient):
         model: str,
         timeout_seconds: float,
         transport: httpx2.AsyncBaseTransport | None = None,
+        *,
+        retry: RetryPolicy,
     ) -> None:
         self.model = model
         self._timeout_seconds = timeout_seconds
+        self._retry = retry
         # The SDK bounds each phase of a request; _create also bounds the whole call
         self._client = AsyncAnthropic(
             api_key=api_key,
             # Given here so the SDK doesn't read ANTHROPIC_BASE_URL: only the settings read the environment
             base_url=API_URL,
             timeout=timeout_seconds,
-            # Off, so a call makes the same attempts whatever its provider
+            # Off: the retry policy retries, so a call makes the same attempts whatever its provider
             max_retries=0,
             http_client=DefaultAsyncHttpxClient(transport=transport),
         )
 
     async def complete[T: BaseModel](self, messages: Sequence[Message], output_schema: type[T]) -> LLMResponse[T]:
         system, conversation = _split_system(messages)
-        start = perf_counter()
-        response = await self._create(system, conversation, output_schema)
-        latency_ms = (perf_counter() - start) * 1000
+        response, latency_ms = await self._retry.call(lambda: self._create(system, conversation, output_schema))
 
         stats = CallStats(
             latency_ms=latency_ms,
@@ -82,7 +84,11 @@ class AnthropicClient(LLMClient):
             return LLMResponse(output=None, stats=stats, invalid=invalid)
         return LLMResponse(output=output, stats=stats)
 
-    async def _create(self, system: str, conversation: list[MessageParam], output_schema: type[BaseModel]) -> AnthropicMessage:
+    async def _create(
+        self, system: str, conversation: list[MessageParam], output_schema: type[BaseModel]
+    ) -> tuple[AnthropicMessage, float]:
+        """One call to the Messages API, and how long it took in milliseconds. A failure that may pass is a TransientError."""
+        start = perf_counter()
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 response = await self._client.messages.create(
@@ -94,16 +100,19 @@ class AnthropicClient(LLMClient):
                     output_config={"format": {"type": "json_schema", "schema": transform_schema(output_schema)}},
                 )
         except (TimeoutError, APITimeoutError) as exc:
-            raise LLMTransportError(f"Anthropic did not answer within {self._timeout_seconds:g}s") from exc
+            raise TransientError(f"Anthropic did not answer within {self._timeout_seconds:g}s") from exc
         except APIStatusError as exc:
-            raise LLMTransportError(f"Anthropic answered HTTP {exc.status_code}{_error_detail(exc)}") from exc
+            message = f"Anthropic answered HTTP {exc.status_code}{_error_detail(exc)}"
+            if is_transient(exc.status_code):
+                raise TransientError(message, retry_after(exc.response.headers)) from exc
+            raise LLMTransportError(message) from exc
         except APIConnectionError as exc:
             cause = exc.__cause__ or exc
-            raise LLMTransportError(f"Could not reach Anthropic at {API_URL}: {type(cause).__name__} {cause}".strip()) from exc
+            raise TransientError(f"Could not reach Anthropic at {API_URL}: {type(cause).__name__} {cause}".strip()) from exc
         # The SDK hands back a body that isn't JSON as it came, such as a proxy's sign-in page
         if not isinstance(response, AnthropicMessage):
             raise LLMTransportError("Anthropic sent something other than a Messages API response")
-        return response
+        return response, (perf_counter() - start) * 1000
 
     async def aclose(self) -> None:
         await self._client.close()

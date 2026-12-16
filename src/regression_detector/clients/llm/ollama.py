@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 from ...domain.models import CallStats, Message
 from ...exceptions import LLMTransportError
 from .base import LLMClient, LLMResponse
+from .retry import RetryPolicy, TransientError, is_transient, retry_after
 
 
 class _Message(BaseModel):
@@ -33,8 +34,11 @@ class OllamaClient(LLMClient):
         timeout_seconds: float,
         transport: httpx2.AsyncBaseTransport | None = None,
         temperature: float | None = None,
+        *,
+        retry: RetryPolicy,
     ) -> None:
         self.model = model
+        self._retry = retry
         self._host = host
         # 0 by default: deterministic answers, so a delta between Runs is signal rather than sampling noise
         self._temperature = 0 if temperature is None else temperature
@@ -43,18 +47,15 @@ class OllamaClient(LLMClient):
         self._http = httpx2.AsyncClient(base_url=host, timeout=timeout_seconds, transport=transport)
 
     async def complete[T: BaseModel](self, messages: Sequence[Message], output_schema: type[T]) -> LLMResponse[T]:
-        start = perf_counter()
-        response = await self._post_chat(
-            {
-                "model": self.model,
-                "messages": list(messages),
-                "stream": False,
-                # Ollama constrains the answer to this JSON schema
-                "format": output_schema.model_json_schema(),
-                "options": {"temperature": self._temperature},
-            }
-        )
-        wall_ms = (perf_counter() - start) * 1000
+        body = {
+            "model": self.model,
+            "messages": list(messages),
+            "stream": False,
+            # Ollama constrains the answer to this JSON schema
+            "format": output_schema.model_json_schema(),
+            "options": {"temperature": self._temperature},
+        }
+        response, wall_ms = await self._retry.call(lambda: self._post_chat(body))
 
         try:
             chat = _ChatResponse.model_validate_json(response.content)
@@ -73,17 +74,24 @@ class OllamaClient(LLMClient):
             return LLMResponse(output=None, stats=stats, invalid=invalid)
         return LLMResponse(output=output, stats=stats)
 
-    async def _post_chat(self, body: dict[str, object]) -> httpx2.Response:
+    async def _post_chat(self, body: dict[str, object]) -> tuple[httpx2.Response, float]:
+        """One chat, and how long it took in milliseconds. A failure that may pass is a TransientError."""
+        start = perf_counter()
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 response = await self._http.post("/api/chat", json=body)
         except TimeoutError as exc:
-            raise LLMTransportError(f"Ollama at {self._host} did not answer within {self._timeout_seconds:g}s") from exc
+            raise TransientError(f"Ollama at {self._host} did not answer within {self._timeout_seconds:g}s") from exc
+        except (httpx2.TimeoutException, httpx2.NetworkError, httpx2.RemoteProtocolError) as exc:
+            raise TransientError(f"Could not reach Ollama at {self._host}: {type(exc).__name__} {exc}".strip()) from exc
         except httpx2.HTTPError as exc:
             raise LLMTransportError(f"Could not reach Ollama at {self._host}: {type(exc).__name__} {exc}".strip()) from exc
         if response.is_error:
-            raise LLMTransportError(f"Ollama at {self._host} answered HTTP {response.status_code}: {_error_detail(response)}")
-        return response
+            message = f"Ollama at {self._host} answered HTTP {response.status_code}: {_error_detail(response)}"
+            if is_transient(response.status_code):
+                raise TransientError(message, retry_after(response.headers))
+            raise LLMTransportError(message)
+        return response, (perf_counter() - start) * 1000
 
     async def aclose(self) -> None:
         await self._http.aclose()
