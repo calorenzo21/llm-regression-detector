@@ -1,9 +1,13 @@
-# Regression gate, run by hand: Actions > eval-regression-gate > Run workflow,
-# or `gh workflow run eval.yml --ref <branch>`. It gates the Variant
-# email-triage declares in variant.yaml, on that branch, against the Suite's
-# committed Baseline, and comments the output on the branch's open PR. Any exit
-# code but 0 fails the job: 1 critical, 2 usage error, 3 Promotion required,
-# 4 infrastructure error. Lint and tests run separately in ci.yml, on every PR.
+# Regression gate: it gates the Variant email-triage declares in variant.yaml
+# against the Suite's committed Baseline. Any exit code but 0 fails the job:
+# 1 critical, 2 usage error, 3 Promotion required, 4 infrastructure error.
+# Lint and tests run separately in ci.yml, on every PR.
+#
+# On demand for now: a Run takes too long to wait for on every PR while the
+# gate is still being built. Start it on a branch with
+#   gh workflow run eval-regression-gate --ref <branch>
+# and the output is commented on that branch's open PR. To gate every PR
+# again, restore the pull_request trigger below.
 #
 # Runtime note: the model runs on the runner's CPU (no GPU), ~25-35 s a call.
 # With qwen2.5:7b and email-triage's single repeat a Run makes 40 calls and
@@ -11,9 +15,12 @@
 # self-hosted runner with a GPU, or a smaller model with its own Baseline.
 name: eval-regression-gate
 
-# Not on every PR: a Run takes too long on the runner's CPU (see above).
 on:
   workflow_dispatch:
+  # pull_request:
+  #   paths:
+  #     - 'suites/**'
+  #     - 'src/**'
 
 permissions:
   contents: read
@@ -88,17 +95,20 @@ jobs:
         with:
           script: |
             const fs = require('fs');
+            const { owner, repo } = context.repo;
+            // A pull_request run carries its PR; a manual run looks up its branch's open PR
+            let number = context.issue.number;
+            if (!number) {
+              const branch = context.ref.replace(/^refs\/heads\//, '');
+              const { data: pulls } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, state: 'open' });
+              number = pulls[0]?.number;
+            }
+            if (!number) {
+              core.info('No open PR for this branch: the output is in the job log and the reports artifact.');
+              return;
+            }
             let body = '## 🧪 Regression gate\n\n```\n';
             try { body += fs.readFileSync('eval-output.txt', 'utf8').slice(-2500); }
             catch { body += '(no output: the Run failed before producing results)'; }
             body += '\n```\n_HTML and JSON reports in the workflow artifacts._';
-            await core.summary.addRaw(body).write();
-            // A manual run carries no PR: comment on the dispatched branch's open PR, if any
-            const { owner, repo } = context.repo;
-            const branch = context.ref.replace('refs/heads/', '');
-            const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, state: 'open' });
-            if (prs.length === 0) {
-              core.info(`No open PR for ${branch}: the output is only in the job summary.`);
-              return;
-            }
-            await github.rest.issues.createComment({ owner, repo, issue_number: prs[0].number, body });
+            await github.rest.issues.createComment({ issue_number: number, owner, repo, body });
