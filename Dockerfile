@@ -1,17 +1,18 @@
 # The detector's CLI and its migrations, without any Suite: the Suites, each
 # with its Golden dataset, prompts, Variant and Baseline, are mounted at
 # /app/suites when the container runs. Nor does the image hold a model or a
-# secret: the Variant's provider is reached over the network, this machine's
-# Ollama at host.docker.internal, or Anthropic with LLM__ANTHROPIC_API_KEY.
+# secret: the Variant's and the Judge's providers are reached over the network,
+# this machine's Ollama at host.docker.internal, or Anthropic with
+# LLM__ANTHROPIC_API_KEY, which email-triage's Judge needs.
 #
 #   docker build -t regression-detector .
 #   mkdir -p reports
-#   docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
+#   docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 -e LLM__ANTHROPIC_API_KEY \
 #     -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
 #     regression-detector gate email-triage --no-history
 #
-# On Linux, add --add-host=host.docker.internal:host-gateway. For a Variant on
-# Anthropic, `-e LLM__ANTHROPIC_API_KEY`, without a value, passes the shell's key.
+# On Linux, add --add-host=host.docker.internal:host-gateway.
+# `-e LLM__ANTHROPIC_API_KEY`, without a value, passes the shell's key.
 # compose.yaml runs the same image with Postgres for Run history.
 
 # uv and its cache stay in the build stage: the final image copies only /app
