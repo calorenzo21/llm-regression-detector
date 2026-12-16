@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from yaml import YAMLError, safe_load
 
 from ..domain.models import Category, Dataset, DatasetCase, Price, PromptConfig
+from ..domain.records import VariantRecord
 from ..domain.suite import Parameters, Provider, Scorers, Suite, Thresholds, Variant
 from ..exceptions import SuiteFileError
 from .validation import describe
@@ -95,6 +96,34 @@ def load_variant(path: Path) -> Variant:
         },
         path,
     )
+
+
+def load_recorded_variant(directory: Path, record: VariantRecord) -> Variant:
+    """The Variant `record` describes, as the Baseline of the Suite in `directory` records it, with the content of its
+    prompt file there.
+
+    Raises SuiteFileError when the prompt file no longer holds what the
+    Variant sent: its fingerprint would differ from the recorded one.
+    """
+    prompt_path = directory / record.prompt_file
+    variant = _validated(
+        Variant,
+        {
+            "prompt_file": record.prompt_file,
+            "provider": record.provider,
+            "model": record.model,
+            "parameters": record.parameters,
+            "prompt": load_prompt(str(prompt_path)),
+            "price": record.price,
+        },
+        prompt_path,
+    )
+    if variant.fingerprint != record.fingerprint:
+        raise SuiteFileError(
+            f"{prompt_path} changed since the Baseline recorded its Variant (fingerprint {record.fingerprint[:12]} → "
+            f"{variant.fingerprint[:12]}), so that Variant can't be run again."
+        )
+    return variant
 
 
 def file_hash(path: str) -> str:

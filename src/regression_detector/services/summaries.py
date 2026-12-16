@@ -116,3 +116,22 @@ class PromotionSummary:
     @property
     def promoted(self) -> bool:
         return self.refusal is None
+
+
+@dataclass(frozen=True)
+class Alert:
+    """The alert a check for drift sent, as lines with Slack's *bold* markup, and why it wasn't delivered."""
+
+    lines: tuple[str, ...]
+    # None when it was delivered
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ProviderDriftSummary:
+    """What a check for Provider drift found: the Run of the Baseline's Variant, gated against that Baseline, and the
+    alert it sent."""
+
+    gate: SuiteGateSummary
+    # None when the Gate status is ok, so there was nothing to alert on
+    alert: Alert | None
