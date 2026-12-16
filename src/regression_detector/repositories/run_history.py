@@ -77,9 +77,9 @@ class RunHistory:
     def summaries(self, limit: int, only_complete: bool = False) -> list[RunSummary]:
         """The latest `limit` stored Runs without their cases, the oldest first; `only_complete` leaves out Incomplete runs.
 
-        Accuracy and the averages are derived from the case results and their
-        votes by the query, never stored, so they have one source of truth. The
-        mean latency is every call's: each vote is one.
+        Accuracy, the Judge mean and the mean latency are derived from the case
+        results and their votes by the query, never stored, so they have one
+        source of truth. The mean latency is every call's: each vote is one.
         """
         # Averaged apart from the cases, which a join with the votes would repeat once per vote
         latency = (
@@ -96,7 +96,8 @@ class RunHistory:
                 RunRow.prompt_hash,
                 # Postgres averages neither booleans nor integers into a float
                 cast(func.avg(cast(CaseResultRow.success, Integer)), Float).label("accuracy"),
-                cast(func.avg(CaseResultRow.summary_score), Float).label("avg_summary_score"),
+                # Over the cases the Judge scored: AVG skips a NULL
+                cast(func.avg(CaseResultRow.judge_score), Float).label("judge_mean"),
                 latency.c.avg_latency_ms,
                 RunRow.complete,
             )

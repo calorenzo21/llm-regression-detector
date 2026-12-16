@@ -9,10 +9,11 @@
 # and the output is commented on that branch's open PR. To gate every PR
 # again, restore the pull_request trigger below.
 #
-# Runtime note: the model runs on the runner's CPU (no GPU), ~25-35 s a call.
-# With qwen2.5:7b and email-triage's single repeat a Run makes 40 calls and
-# takes ~15-25 min; each extra repeat adds as much again. For real teams: a
-# self-hosted runner with a GPU, or a smaller model with its own Baseline.
+# Runtime note: the models run on the runner's CPU (no GPU), ~25-35 s a call.
+# With qwen2.5:7b and email-triage's single repeat a Run makes 40 calls, and
+# its Judge, llama3.2:3b, 40 more; each extra repeat adds 40 calls. For real
+# teams: a self-hosted runner with a GPU, or smaller models with their own
+# Baseline.
 name: eval-regression-gate
 
 on:
@@ -30,7 +31,7 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       # One classification takes ~15 s on the runner's CPU; the default 120 s
       # deadline per call leaves too little room for a slow runner.
@@ -41,6 +42,9 @@ jobs:
       # A stalled call already took 300 s: one retry, so a single stuck case
       # can't take the job past its timeout before the gate exits 4.
       LLM__MAX_RETRIES: "1"
+      # The Judge runs on the same CPU: the same deadline, one call at a time.
+      JUDGE__TIMEOUT_SECONDS: "300"
+      JUDGE__CONCURRENCY: "1"
       # Every uv command, including `uv run`, installs exactly what uv.lock
       # pins. Python 3.12 comes from .python-version.
       UV_FROZEN: "1"
@@ -49,27 +53,38 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
 
-      - name: Read the model the Variant declares
+      - name: Read the models the Variant and the Judge declare
         run: |
-          # The model to pull is the one variant.yaml names, so CI evaluates the declared Variant
-          VARIANT_MODEL=$(uv run python -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["model"])' suites/email-triage/variant.yaml)
-          echo "VARIANT_MODEL=$VARIANT_MODEL" >> "$GITHUB_ENV"
+          # The models to pull are the ones the Suite's files name, so CI
+          # evaluates the declared Variant with the declared Judge. A Judge on
+          # Anthropic pulls nothing, and leaves JUDGE_MODEL empty.
+          uv run python - >> "$GITHUB_ENV" <<'PY'
+          import yaml
+          variant = yaml.safe_load(open("suites/email-triage/variant.yaml"))
+          judge = yaml.safe_load(open("suites/email-triage/suite.yaml"))["scorers"].get("judge") or {}
+          print(f"VARIANT_MODEL={variant['model']}")
+          print(f"JUDGE_MODEL={judge['model'] if judge.get('provider') == 'ollama' else ''}")
+          PY
 
-      - name: Cache the Ollama model
+      - name: Cache the Ollama models
         uses: actions/cache@v4
         with:
           path: ~/.ollama/models
-          key: ollama-${{ env.VARIANT_MODEL }}
+          key: ollama-${{ env.VARIANT_MODEL }}-${{ env.JUDGE_MODEL }}
+          # A cache of the Variant's model alone still spares its download
+          restore-keys: ollama-${{ env.VARIANT_MODEL }}
 
-      - name: Install Ollama and load the model
+      - name: Install Ollama and load the models
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           ollama serve &
           sleep 5
-          ollama pull "$VARIANT_MODEL"
-          # A request without a prompt loads the model into memory, so the
-          # first case's call doesn't also pay for loading 4.7 GB from disk
-          curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$VARIANT_MODEL\"}"
+          for model in "$VARIANT_MODEL" $JUDGE_MODEL; do
+            ollama pull "$model"
+            # A request without a prompt loads the model into memory, so the
+            # first call doesn't also pay for loading it from disk
+            curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$model\"}"
+          done
 
       - name: Gate the Suite against its Baseline
         id: eval

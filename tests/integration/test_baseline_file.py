@@ -48,6 +48,8 @@ def test_the_baseline_file_records_the_suite_the_variant_the_scores_the_footprin
     }
     assert document["accuracy"] == pytest.approx(2 / 3)
     assert document["categories"] == {"billing": {"cases": 2, "accuracy": 0.5}, "general": {"cases": 1, "accuracy": 1.0}}
+    # Its Judge scored no case
+    assert document["judge_mean"] is None
     # 300 input tokens at $1 per million and 30 output tokens at $5 per million
     assert document["footprint"] == {
         "latency_p50_ms": 300.0,
@@ -61,6 +63,7 @@ def test_the_baseline_file_records_the_suite_the_variant_the_scores_the_footprin
         "predicted_category": "general",
         "success": False,
         "flaky": False,
+        "judge_score": None,
         "difficulty": "easy",
         "votes": [{"category": "general", "latency_ms": 300.0, "input_tokens": 100, "output_tokens": 10}],
     }
@@ -74,9 +77,45 @@ def test_each_case_of_the_baseline_file_records_its_votes_after_its_outcome(tmp_
     write_baseline(record_factory({"b1": (B, (B, G, B))}), path)
     [case] = json.loads(path.read_text())["cases"]
 
-    assert list(case) == ["case_id", "expected_category", "predicted_category", "success", "flaky", "difficulty", "votes"]
+    assert list(case) == [
+        "case_id",
+        "expected_category",
+        "predicted_category",
+        "success",
+        "flaky",
+        "judge_score",
+        "difficulty",
+        "votes",
+    ]
     assert (case["predicted_category"], case["success"], case["flaky"]) == ("billing", True, True)
     assert [vote["category"] for vote in case["votes"]] == ["billing", "general", "billing"]
+
+
+def test_a_judged_baseline_records_each_cases_judge_score_and_the_judge_mean_over_the_scored_cases(tmp_path, record_factory):
+    record = record_factory({"b1": (B, B), "b2": (B, G), "g1": (G, G)}, judge_scores=[5, None, 4])
+    path = tmp_path / "baseline.json"
+
+    write_baseline(record, path)
+    document = json.loads(path.read_text())
+
+    assert document["judge_mean"] == 4.5
+    assert [case["judge_score"] for case in document["cases"]] == [5, None, 4]
+    assert list(document).index("judge_mean") == list(document).index("categories") + 1
+    assert read_baseline(path) == record
+
+
+def test_a_baseline_written_before_judge_scores_reads_with_no_judge_mean(tmp_path, record_factory):
+    path = tmp_path / "baseline.json"
+    write_baseline(record_factory({"b1": (B, B)}), path)
+    document = json.loads(path.read_text())
+    del document["judge_mean"], document["cases"][0]["judge_score"]
+    path.write_text(json.dumps(document))
+
+    baseline = read_baseline(path)
+
+    assert not isinstance(baseline, OutdatedBaseline)
+    assert baseline is not None
+    assert baseline.judge_mean is None
 
 
 # A Baseline file as Promotion wrote it before repeats: one prediction per case, and no votes

@@ -135,6 +135,9 @@ class CaseOutcome(BaseModel):
     difficulty: Difficulty
     # One per repeat, in the order the repeats ran
     votes: tuple[Vote, ...] = Field(min_length=1)
+    # The Judge's score of the summary from 1 to 5. None when the Suite has no Judge, or the Judge left the case
+    # unscored: its verdict didn't parse, or the case had no majority whose summary it could grade.
+    judge_score: int | None = Field(default=None, ge=1, le=5)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -166,7 +169,6 @@ class CaseResult(CaseOutcome):
     run_id: UUID
     expected_summary: str
     predicted_summary: str
-    summary_score: int | None = None
 
 
 class Run(BaseModel):
@@ -287,10 +289,20 @@ class RunDiff(BaseModel):
     baseline_accuracy: float
     candidate_accuracy: float
     categories: dict[Category, CategoryDelta]
+    # Each Run's Judge mean, over the cases the Judge scored: None for a Run it scored none of, or a Suite without a Judge
+    baseline_judge_mean: float | None = None
+    candidate_judge_mean: float | None = None
 
     @property
     def global_delta(self) -> float:
         return self.candidate_accuracy - self.baseline_accuracy
+
+    @property
+    def judge_mean_delta(self) -> float | None:
+        """The Candidate run's Judge mean minus the Baseline's, unavailable unless both have one."""
+        if self.baseline_judge_mean is None or self.candidate_judge_mean is None:
+            return None
+        return self.candidate_judge_mean - self.baseline_judge_mean
 
     @property
     def delta_per_category(self) -> dict[Category, float]:
@@ -318,7 +330,8 @@ class RunSummary(BaseModel):
     prompt_version: int
     prompt_hash: str
     accuracy: float
-    avg_summary_score: float | None
+    # The mean of the Judge's scores over the cases it scored; None when it scored none
+    judge_mean: float | None
     avg_latency_ms: float | None
     # False for an Incomplete run, whose accuracy covers only the cases scored before it stopped
     complete: bool = True

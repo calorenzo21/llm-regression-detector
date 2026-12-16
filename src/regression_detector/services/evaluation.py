@@ -25,6 +25,16 @@ from .summaries import CaseProgress
 
 
 @dataclass(frozen=True)
+class Judge:
+    """The Judge a Run's summaries are graded by: its LLM, its Suite's rubric, and how many of its calls a Run has in flight
+    at once, apart from the Variant's."""
+
+    llm: LLMClient
+    rubric: str
+    concurrency: int
+
+
+@dataclass(frozen=True)
 class Evaluation:
     """A Run, and the provider failure that stopped it before every case was scored: None when the Run is complete."""
 
@@ -56,15 +66,13 @@ async def classify(llm: LLMClient, email: str, prompt: PromptConfig) -> LLMRespo
     return await llm.complete(get_messages(email=email, prompt=prompt), ClassifierOutput)
 
 
-async def judge_summary(
-    llm: LLMClient,
-    email: str,
-    reference_summary: str,
-    predicted_summary: str,
-) -> JudgeVerdict | None:
-    """The Judge's verdict, or None when its answer does not parse into one: a capricious Judge leaves the case unscored."""
-    response = await llm.complete(verdict_messages(email, reference_summary, predicted_summary), JudgeVerdict)
-    return response.output
+async def judge_summary(judge: Judge, case: DatasetCase, summary: str) -> LLMResponse[JudgeVerdict]:
+    """The Judge's verdict on `summary` of `case`, or why its answer is none: a Judge whose answer doesn't parse leaves the
+    case unscored."""
+    return await judge.llm.complete(
+        verdict_messages(judge.rubric, case.email, reference_summary=case.expected_summary, predicted_summary=summary),
+        JudgeVerdict,
+    )
 
 
 async def evaluate_variant(
@@ -75,17 +83,23 @@ async def evaluate_variant(
     categories: Collection[Category],
     repeats: int,
     concurrency: int,
-    judge: LLMClient | None = None,
+    judge: Judge | None = None,
     on_case: Callable[[CaseProgress], None] | None = None,
 ) -> Evaluation:
-    """Classify each case of the Golden dataset `repeats` times, each repeat a vote, and return the Run.
+    """Classify each case of the Golden dataset `repeats` times, each repeat a vote, have the `judge` grade its summary,
+    and return the Run.
 
     A repeat whose answer doesn't parse, or names none of the Suite's
     `categories`, votes for no category, which counts against its case.
 
-    The cases run concurrently, with at most `concurrency` calls in flight;
-    a case's repeats run one after another. The Run lists the cases in the
-    Golden dataset's order, whatever order they finish in.
+    The Judge grades one summary per case: the one of the first repeat that
+    voted for the case's prediction. A case without a prediction has no such
+    summary, and is left unscored, as is one whose verdict doesn't parse.
+
+    The cases run concurrently, with at most `concurrency` of the Variant's
+    calls in flight, and at most the Judge's own concurrency of its calls; a
+    case's repeats run one after another, then its Judge call. The Run lists
+    the cases in the Golden dataset's order, whatever order they finish in.
 
     The Run is built entirely in memory and storing it is the caller's
     decision. The first call that fails for good, its retries spent, stops
@@ -95,6 +109,7 @@ async def evaluate_variant(
     """
     run_id = uuid.uuid4()
     calls = asyncio.Semaphore(concurrency)
+    judge_calls = asyncio.Semaphore(judge.concurrency if judge is not None else 1)
     scored = 0
 
     async def evaluate_case(case: DatasetCase) -> CaseResult:
@@ -114,19 +129,20 @@ async def evaluate_variant(
             difficulty=case.difficulty,
             votes=tuple(ballot.vote for ballot in ballots),
         )
-        # The summary of the first repeat that returned the case's prediction, so the two agree
-        summary = next(
-            (summary for category, summary in summaries if category == result.predicted_category),
-            result.predicted_summary,
-        )
+        # The summary of the first repeat that returned the case's prediction, so the two agree; None without a prediction
+        majority_summary = next((summary for category, summary in summaries if category == result.predicted_category), None)
 
-        summary_score = None
+        judge_score, unscored = None, None
         if judge is not None:
-            async with calls:
-                verdict = await judge_summary(
-                    judge, email=case.email, reference_summary=case.expected_summary, predicted_summary=summary
-                )
-            summary_score = verdict.score if verdict else None
+            if majority_summary is None:
+                unscored = "no category won a majority of its votes, so it has no summary to grade"
+            else:
+                async with judge_calls:
+                    response = await judge_summary(judge, case, majority_summary)
+                if response.output is not None:
+                    judge_score = response.output.score
+                else:
+                    unscored = response.invalid
 
         scored += 1
         if on_case is not None:
@@ -137,9 +153,11 @@ async def evaluate_variant(
                     case_id=case.id,
                     success=result.success,
                     invalid_votes=tuple(ballot.invalid for ballot in ballots if ballot.invalid is not None),
+                    unscored=unscored,
                 )
             )
-        return result.model_copy(update={"predicted_summary": summary, "summary_score": summary_score})
+        predicted_summary = majority_summary if majority_summary is not None else result.predicted_summary
+        return result.model_copy(update={"predicted_summary": predicted_summary, "judge_score": judge_score})
 
     tasks = [asyncio.create_task(evaluate_case(case)) for case in dataset.cases]
     stopped_by = None
@@ -159,7 +177,7 @@ async def evaluate_variant(
         prompt_version=prompt_config.version,
         prompt_hash=prompt_config.hash,
         dataset_hash=dataset.hash,
-        judge_model=judge.model if judge is not None else None,
+        judge_model=judge.llm.model if judge is not None else None,
         complete=stopped_by is None,
         # The cases scored before a failure stopped the Run, in the Golden dataset's order
         result_cases=[task.result() for task in tasks if not task.cancelled() and task.exception() is None],

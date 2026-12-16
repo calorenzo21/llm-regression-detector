@@ -115,8 +115,8 @@ def render_gate_report(
     candidate_summaries: dict[str, str],
 ) -> str:
     """The report of a Suite's Candidate run against its Baseline: what each Run evaluated, the signals
-    behind the Gate status, the scorecard per category, both Footprints, every case that flipped, every
-    Flaky case, and every case with an invalid vote.
+    behind the Gate status, the scorecard per category and the Judge mean, both Footprints, every case
+    that flipped, every Flaky case, and every case with an invalid vote.
 
     `emails` and `candidate_summaries` map case ids to the Golden dataset's emails and the Candidate
     run's summaries, which the records leave out.
@@ -145,6 +145,7 @@ def render_gate_report(
   <tr><th>Segment</th><th>Cases</th><th>Baseline</th><th>Candidate</th><th>Δ</th></tr>
   {_score_row("<b>Overall</b>", len(candidate.cases), diff.baseline_accuracy, diff.candidate_accuracy)}
   {_category_rows(diff)}
+  {_judge_mean_row(diff, candidate)}
 </table>
 
 <h2>Footprint</h2>
@@ -202,6 +203,25 @@ def _category_rows(diff: RunDiff) -> str:
         _score_row(f"category · {category}", scores.cases, scores.baseline_accuracy, scores.candidate_accuracy)
         for category, scores in diff.categories.items()
     )
+
+
+def _judge_mean_row(diff: RunDiff, candidate: RunRecord) -> str:
+    """The Judge mean in both Runs and its delta on the 1-5 scale, with how many cases the Judge scored in the Candidate
+    run; nothing when neither Run has one."""
+    if diff.baseline_judge_mean is None and diff.candidate_judge_mean is None:
+        return ""
+    scored = sum(1 for case in candidate.cases if case.judge_score is not None)
+    delta = diff.judge_mean_delta
+    color = "#57606a" if not delta else "#cf222e" if delta < 0 else "#1a7f37"
+    return (
+        f"<tr><td><b>Judge mean</b></td><td>{scored}</td><td>{_mean(diff.baseline_judge_mean)}</td>"
+        f"<td>{_mean(diff.candidate_judge_mean)}</td>"
+        f"<td style='color:{color};font-weight:600'>{f'{delta:+.2f}' if delta is not None else 'unavailable'}</td></tr>"
+    )
+
+
+def _mean(value: float | None) -> str:
+    return f"{value:.2f}" if value is not None else "unavailable"
 
 
 def _score_row(label: str, cases: int, baseline_accuracy: float, candidate_accuracy: float) -> str:

@@ -11,6 +11,7 @@ from ..domain.metrics import DriftConfig, detect_drift
 from ..domain.models import GateStatus
 from ..domain.promotion import PromotionRefusal
 from ..domain.records import RunRecord, SuiteRecord, VariantRecord
+from ..domain.suite import JudgeScorer
 from ..reporting.json_report import gate_document
 
 
@@ -34,23 +35,29 @@ class DriftCheck:
 
 @dataclass(frozen=True)
 class CaseProgress:
-    """The `index`-th of `total` cases, just scored, and why each of its invalid votes is one."""
+    """The `index`-th of `total` cases, just scored, why each of its invalid votes is one, and why the Judge left it
+    unscored."""
 
     index: int
     total: int
     case_id: str
     success: bool
     invalid_votes: tuple[str, ...] = ()
+    # None when the Judge scored it, or the Suite has no Judge
+    unscored: str | None = None
 
 
 @dataclass(frozen=True)
 class SuiteEvaluationStart:
-    """The Suite and Variant a Candidate run is about to evaluate, and how many times it runs each case."""
+    """The Suite and Variant a Candidate run is about to evaluate, how many times it runs each case, and the Judge that
+    grades its summaries."""
 
     suite: SuiteRecord
     variant: VariantRecord
     case_count: int
     repeats: int
+    # None for a Suite without a Judge
+    judge: JudgeScorer | None = None
 
 
 @dataclass(frozen=True)

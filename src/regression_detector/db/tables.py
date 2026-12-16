@@ -81,8 +81,8 @@ class CaseResultRow(Base):
     success: Mapped[bool]
     flaky: Mapped[bool]
     difficulty: Mapped[str]
-    # The Judge's score from 1 to 5; None when the case wasn't judged
-    summary_score: Mapped[int | None]
+    # The Judge's score of the summary from 1 to 5; None when the case wasn't judged
+    judge_score: Mapped[int | None]
 
     votes: Mapped[list[CaseVoteRow]] = relationship(
         cascade="all, delete-orphan",

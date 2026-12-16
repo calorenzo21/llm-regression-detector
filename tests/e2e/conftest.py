@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 
 from regression_detector.cli import Runtime, app
 from regression_detector.cli.commands import UNEXPECTED_ERROR
-from regression_detector.config import Settings, get_settings
+from regression_detector.config import MODEL_VARIABLES, RENAMED_VARIABLES, Settings, get_settings
 from regression_detector.domain.models import CallStats, CaseOutcome, Category, DatasetCase, Difficulty, Vote
 from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
 from regression_detector.repositories.baseline_file import write_baseline
@@ -30,8 +30,8 @@ OLLAMA_HOST = "http://ollama.test:11434"
 ANTHROPIC_API_KEY = "sk-ant-api03-test-key-never-printed"
 
 
-# Read before the settings groups existed. The CLI warns when it finds them.
-RENAMED_VARIABLES = ("OLLAMA_MODEL", "OLLAMA_HOST", "JUDGE_MODEL", "SLACK_WEBHOOK_URL")
+# No longer read: the CLI warns when it finds them
+NO_LONGER_READ = (*RENAMED_VARIABLES, *MODEL_VARIABLES)
 
 
 def _reads_settings(variable: str) -> bool:
@@ -41,7 +41,7 @@ def _reads_settings(variable: str) -> bool:
         is_group = isinstance(info.annotation, type) and issubclass(info.annotation, BaseModel)
         if name == field.upper() or (is_group and name.startswith(f"{field.upper()}__")):
             return True
-    return name in RENAMED_VARIABLES
+    return name in NO_LONGER_READ
 
 
 @pytest.fixture(autouse=True)
@@ -140,6 +140,16 @@ scorers:
 # Lenient enough that one Regression only warns
 LENIENT_THRESHOLDS = "thresholds:\n  warning: 3\n  critical: 20\n  category_collapse: 60\n"
 
+JUDGE_MODEL = "claude-sonnet-5-5"
+JUDGE_RUBRIC = "Grade the summary from 1 to 5.\n"
+
+
+def judge_yaml(provider: str = "anthropic", model: str = JUDGE_MODEL) -> str:
+    """A Judge Scorer under suite.yaml's scorers, on `provider` and `model`, with JUDGE_RUBRIC."""
+    rubric = "".join(f"      {line}\n" for line in JUDGE_RUBRIC.splitlines())
+    return f"  judge:\n    provider: {provider}\n    model: {model}\n    rubric: |\n{rubric}"
+
+
 VARIANT_MODEL = "variant-model"
 
 
@@ -191,6 +201,10 @@ class SuiteDirectory:
         self.cases[:] = [case for case in self.cases if case.expected_category in categories]
         (self.directory / "golden_dataset.jsonl").write_text("".join(case.model_dump_json() + "\n" for case in self.cases))
 
+    def judged_by(self, provider: str = "anthropic", model: str = JUDGE_MODEL, thresholds: str = "") -> None:
+        """Declare a Judge in suite.yaml, on `provider` and `model` with JUDGE_RUBRIC, and `thresholds`."""
+        (self.directory / "suite.yaml").write_text(SUITE_YAML + judge_yaml(provider, model) + thresholds)
+
     def add_cases(self, count: int) -> None:
         """Append `count` cases to the Golden dataset, the categories in turn."""
         added = [_case(f"extra-{number:03}", category) for number, category in zip(range(1, count + 1), cycle(Category))]
@@ -203,10 +217,12 @@ class SuiteDirectory:
         predicted: dict[str, Category | tuple[Category, ...]] | None = None,
         variant: Path | None = None,
         call: CallStats | None = None,
+        judge_scores: int | dict[str, int] | None = None,
     ) -> Path:
         """Write the Suite's Baseline: a Run of `variant`, the Suite's own by default, whose repeats of each
         case all voted `predicted[case_id]`, every case right by default; a tuple is each repeat's vote in
-        turn. Every call measured `call`; without it, the calls measured nothing."""
+        turn. Every call measured `call`; without it, the calls measured nothing. The Judge gave every case
+        `judge_scores`, or each case its score by id; without them, it scored nothing."""
         suite = load_suite(self.directory)
         predicted = {**self.all_correct(), **(predicted or {})}
         # CallStats names its figures as a vote records them
@@ -229,6 +245,7 @@ class SuiteDirectory:
                     expected_category=case.expected_category,
                     difficulty=case.difficulty,
                     votes=votes(case.id),
+                    judge_score=judge_scores if isinstance(judge_scores, int) else (judge_scores or {}).get(case.id),
                 )
                 for case in self.cases
             ),

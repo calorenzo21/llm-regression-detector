@@ -15,7 +15,7 @@ from .clients.llm import AnthropicClient, LLMClient, OllamaClient, RetryPolicy, 
 from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
 from .domain.metrics import DriftConfig
-from .domain.suite import Provider, Variant
+from .domain.suite import JudgeScorer, Provider, Variant
 from .exceptions import ConfigurationError
 from .repositories.run_history import RunHistory
 from .services import SuiteGate
@@ -38,26 +38,68 @@ def make_variant_client(
     sleep: Sleep = asyncio.sleep,
 ) -> LLMClient:
     """The LLM a Variant declares: its provider's adapter, on its model, with its parameters."""
-    match variant.provider:
+    return _make_llm_client(
+        settings,
+        "The Variant",
+        variant.provider,
+        variant.model,
+        timeout_seconds=settings.llm.timeout_seconds,
+        temperature=variant.parameters.temperature,
+        transport=transport,
+        sleep=sleep,
+    )
+
+
+def make_judge_client(
+    settings: Settings,
+    judge: JudgeScorer,
+    transport: httpx2.AsyncBaseTransport | None = None,
+    sleep: Sleep = asyncio.sleep,
+) -> LLMClient:
+    """The LLM a Suite's Judge declares: its provider's adapter, on its model, with the Judge's own timeout and the same
+    retries."""
+    return _make_llm_client(
+        settings,
+        "The Judge",
+        judge.provider,
+        judge.model,
+        timeout_seconds=settings.judge.timeout_seconds,
+        temperature=None,
+        transport=transport,
+        sleep=sleep,
+    )
+
+
+def _make_llm_client(
+    settings: Settings,
+    caller: str,
+    provider: Provider,
+    model: str,
+    *,
+    timeout_seconds: float,
+    temperature: float | None,
+    transport: httpx2.AsyncBaseTransport | None,
+    sleep: Sleep,
+) -> LLMClient:
+    """The adapter of `provider` on `model`. `caller` names who runs on it, for a missing API key."""
+    match provider:
         case Provider.ANTHROPIC:
             if settings.llm.anthropic_api_key is None:
-                raise ConfigurationError(
-                    f"The Variant runs on {variant.provider}, which needs an API key: set LLM__ANTHROPIC_API_KEY."
-                )
+                raise ConfigurationError(f"{caller} runs on {provider}, which needs an API key: set LLM__ANTHROPIC_API_KEY.")
             return AnthropicClient(
                 api_key=settings.llm.anthropic_api_key.get_secret_value(),
-                model=variant.model,
-                timeout_seconds=settings.llm.timeout_seconds,
+                model=model,
+                timeout_seconds=timeout_seconds,
                 transport=transport,
                 retry=make_retry_policy(settings, sleep),
             )
         case Provider.OLLAMA:
             return OllamaClient(
                 host=str(settings.llm.ollama_host),
-                model=variant.model,
-                timeout_seconds=settings.llm.timeout_seconds,
+                model=model,
+                timeout_seconds=timeout_seconds,
                 transport=transport,
-                temperature=variant.parameters.temperature,
+                temperature=temperature,
                 retry=make_retry_policy(settings, sleep),
             )
 
@@ -65,23 +107,12 @@ def make_variant_client(
 def make_suite_gate(
     settings: Settings, transport: httpx2.AsyncBaseTransport | None = None, sleep: Sleep = asyncio.sleep
 ) -> SuiteGate:
-    """A gate for Suites, which builds each Variant's LLM client once it has read the Variant."""
+    """A gate for Suites, which builds each Variant's LLM client once it has read the Variant, and its Suite's Judge's."""
     return SuiteGate(
         lambda variant: make_variant_client(settings, variant, transport=transport, sleep=sleep),
         concurrency=settings.llm.concurrency,
-    )
-
-
-def make_judge_client(
-    settings: Settings, transport: httpx2.AsyncBaseTransport | None = None, sleep: Sleep = asyncio.sleep
-) -> LLMClient:
-    """The Judge's LLM: on the classifier's provider, with the Judge's own model and timeout, and the same retries."""
-    return OllamaClient(
-        host=str(settings.llm.ollama_host),
-        model=settings.judge.model or settings.llm.model,
-        timeout_seconds=settings.judge.timeout_seconds,
-        transport=transport,
-        retry=make_retry_policy(settings, sleep),
+        judge_for=lambda judge: make_judge_client(settings, judge, transport=transport, sleep=sleep),
+        judge_concurrency=settings.judge.concurrency,
     )
 
 

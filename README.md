@@ -22,8 +22,10 @@ suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> 
 
 ## Quickstart
 
-Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con un modelo descargado (`ollama pull qwen2.5:7b`).
-Una Variant con `provider: anthropic` corre en el API de Anthropic y necesita la key en `LLM__ANTHROPIC_API_KEY`.
+Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con los modelos de email-triage
+descargados: el de su Variant y el de su Judge (`ollama pull qwen2.5:7b && ollama pull llama3.2:3b`).
+Una Variant o un Judge con `provider: anthropic` corren en el API de Anthropic y necesitan la key en
+`LLM__ANTHROPIC_API_KEY`.
 
 ```bash
 make setup                                                     # dependencias en Python 3.12 + git hooks
@@ -59,7 +61,8 @@ escribe `promote`:
 2. `promote email-triage --run reports/email-triage.json` convierte ese Candidate run en el Baseline.
    Rechaza un Incomplete run, al que un fallo del proveedor dejó sin decisión del gate; un Run crítico (la
    Promotion no se salta el gate); uno stale, cuya Suite version
-   ya no es la actual (cambió el Golden dataset o los Scorers desde que corrió): hay que volver a gatear;
+   ya no es la actual (cambió el Golden dataset o los Scorers, el Judge incluido, desde que corrió): hay que volver
+   a gatear;
    y uno de otra Variant que la declarada en `variant.yaml` (por ejemplo, de `gate --variant`), para que
    el Baseline describa siempre la Variant que shipea main.
 3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
@@ -74,7 +77,8 @@ uv run regression-detector promote email-triage --run /tmp/eval-report/email-tri
 ```
 
 `baseline.json` lleva la versión de su schema. Un Baseline de otro schema (por ejemplo, uno promovido
-antes de los repeats) no se compara: `gate` sale con `3` hasta que se promueve un Run nuevo.
+antes de los repeats) no se compara: `gate` sale con `3` hasta que se promueve un Run nuevo. Los campos opcionales
+no cambian el schema: un Baseline sin scores del Judge se lee sin media del Judge.
 
 ## Cómo añadir casos al golden dataset
 
@@ -103,6 +107,41 @@ CI cada repeat suma ~20 min. Una Variant no determinista, como una de un API alo
 Los casos corren en paralelo, con como mucho `LLM__CONCURRENCY` llamadas en vuelo (default 8), contando
 cada repeat; el orden de los casos en los reportes es siempre el del Golden dataset.
 
+## El Judge
+
+La categoría se puntúa con match exacto, pero el resumen no tiene igualdad exacta: un LLM con rúbrica, el **Judge**,
+lo puntúa de 1 a 5 contra el resumen de referencia. Es un Scorer de la Suite, declarado en su `suite.yaml` con su
+rúbrica, su provider y su modelo (por defecto `anthropic` y `claude-sonnet-5-5`):
+
+```yaml
+scorers:
+  category: exact-match
+  judge:
+    provider: ollama
+    model: llama3.2:3b
+    rubric: |
+      Eres un evaluador estricto de resúmenes...
+```
+
+email-triage lo declara en Ollama mientras CI no tenga una key de Anthropic: `llama3.2:3b` es de otra familia que el
+`qwen2.5:7b` de su Variant y cabe en el CPU del runner.
+
+- **Forma parte de la Suite version.** Cambiar la rúbrica, el provider o el modelo cambia lo que se mide: los scores
+  de otro Judge no se comparan con los del Baseline, y `gate` sale con `3` hasta que se promueve un Run nuevo. Un
+  Judge en otro modelo que el de la Variant evita que el modelo puntúe sus propios resúmenes (self-preference).
+- **Corre en cada Run** de una Suite que lo declara, sin flag. Una Suite sin `judge` no tiene Judge.
+- **Una llamada por caso y Run**, sobre el resumen del primer repeat que votó la categoría de la mayoría. Un caso sin
+  mayoría no tiene ese resumen y queda sin puntuar, igual que uno cuyo veredicto no parsea; el log avisa (WARNING) de
+  cada uno. La **media del Judge** se toma sobre los casos puntuados.
+- Una caída de la media de `judge_mean_warning` o más (0.3 en la escala 1-5) marca WARNING, y de
+  `judge_mean_critical` o más (0.6) bloquea, aunque todos los casos pasen (ver umbrales).
+- `JUDGE__TIMEOUT_SECONDS` y `JUDGE__CONCURRENCY` son sus únicos ajustes de entorno: cuánto puede tardar una llamada
+  y cuántas tiene en vuelo, aparte de las de la Variant. Reintenta como la Variant, y si agota los reintentos el Run
+  para sin decisión, como cualquier fallo del proveedor.
+
+La media del Judge y su delta contra el Baseline salen en el texto, el JSON y el HTML; cada caso guarda su score en
+`baseline.json` y en el historial, donde `history` muestra la media de cada Run.
+
 ## Fallos del proveedor y votos inválidos
 
 Ningún fallo del proveedor produce un veredicto falso: o el caso recibe su voto, o el gate no decide.
@@ -127,14 +166,17 @@ Ningún fallo del proveedor produce un veredicto falso: o el caso recibe su voto
 
 ## Cómo ajustar los umbrales
 
-En `thresholds` del `suite.yaml` de cada Suite, en puntos porcentuales. Cambiarlos no cambia la
-Suite version, así que el Baseline sigue siendo comparable:
+En `thresholds` del `suite.yaml` de cada Suite: los de accuracy en puntos porcentuales, y se disparan al pasarlos;
+los del Judge en la escala 1-5, y se disparan al alcanzarlos. Cambiarlos no cambia la Suite version, así que el
+Baseline sigue siendo comparable:
 
 | Umbral | Default | Significado |
 |---|---|---|
 | `warning` | 3 | caída global que marca WARNING |
 | `critical` | 8 | caída global que marca CRITICAL |
 | `category_collapse` | 25 | caída de UNA categoría que es CRITICAL aunque el global suba |
+| `judge_mean_warning` | 0.3 | caída de la media del Judge que marca WARNING |
+| `judge_mean_critical` | 0.6 | caída de la media del Judge que es CRITICAL aunque todos los casos pasen |
 
 La deriva lenta se configura por entorno (ver `.env.example`): `DRIFT_WINDOW` / `DRIFT_THRESHOLD`
 (7 / 0.85), media móvil sobre el historial de runs.
@@ -144,7 +186,8 @@ neto sea positivo. Con 40 casos, 1 caso = 2.5 pts — el tamaño del dataset def
 resolución de la métrica.
 
 Las regresiones en Flaky cases nunca bloquean: si una caída global o un Category collapse pasa su
-umbral crítico solo por ellas, la señal mantiene su valor y su umbral pero marca WARNING, y lo dice.
+umbral crítico solo por ellas, la señal mantiene su valor y su umbral pero marca WARNING, y lo dice. La caída de la
+media del Judge no depende de las regresiones, así que los Flaky cases no la suavizan.
 
 ## Latencia, tokens y coste (Footprint)
 
@@ -185,9 +228,10 @@ Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavaila
   adaptador nuevo. Todos los clientes se construyen en `composition.py` a partir de la
   configuración tipada de `config.py`, con un transporte HTTP que los tests sustituyen.
 - **LLM-as-judge solo para lo difuso.** La categoría se puntúa con match exacto; el
-  resumen (donde no existe igualdad exacta) con rúbrica 1-5. `JUDGE__MODEL` permite
-  separar el judge del modelo evaluado (self-preference bias). Hoy ningún comando lo
-  ejecuta: vuelve al gate como Scorer de la Suite.
+  resumen (donde no existe igualdad exacta) con rúbrica 1-5. El Judge es un Scorer de la
+  Suite, con su provider y su modelo en `suite.yaml`, así que entra en la Suite version: un
+  Judge distinto nunca mezcla sus scores con los del Baseline. Corre en otro modelo que la
+  Variant (self-preference bias).
 - **Slow drift aparte de las regresiones por run.** La media móvil de 7 runs caza la
   degradación gradual que ningún diff individual dispara.
 
@@ -212,9 +256,10 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda ~15-25 min en el CPU
+`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda decenas de minutos en el CPU
 del runner; se lanza sobre una rama con `gh workflow run eval-regression-gate --ref <rama>`. Corre
-`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, contra
+`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, con el Judge que declara `suite.yaml`
+(descarga los modelos de Ollama de los dos), contra
 `suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
 reportes como artifact, comenta el PR abierto de la rama y **falla el job con cualquier salida distinta de 0**:
 crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
@@ -223,8 +268,8 @@ aparte, en `ci.yml`, en cada PR.
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
 ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
 `host.docker.internal`. En Linux, añade `--add-host=host.docker.internal:host-gateway`, y con un uid distinto de
-1000, `--user "$(id -u):$(id -g)"`. Una Variant de Anthropic necesita además `-e LLM__ANTHROPIC_API_KEY`, que sin
-valor toma la key del shell.
+1000, `--user "$(id -u):$(id -g)"`. Una Variant o un Judge de Anthropic necesitan además
+`-e LLM__ANTHROPIC_API_KEY`, que sin valor toma la key del shell.
 
 ```bash
 docker build -t regression-detector .
@@ -236,7 +281,7 @@ docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
 
 `compose.yaml` añade Postgres para el historial de runs: cada `docker compose run` del detector espera a Postgres
 y aplica `db upgrade` antes del comando. Llega al Ollama de esta máquina salvo que `LLM__OLLAMA_HOST` nombre otro;
-la key de Anthropic, si una Variant la necesita, sale del shell o del `.env` del repo.
+la key de Anthropic, si una Variant o un Judge la necesitan, sale del shell o del `.env` del repo.
 
 ```bash
 docker compose run --rm detector gate email-triage             # db upgrade y luego gate; el Run queda en Postgres

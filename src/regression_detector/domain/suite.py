@@ -24,7 +24,12 @@ def _digest(content: Any) -> str:
 
 
 class Thresholds(BaseModel):
-    """How far accuracy may drop, in percentage points, before the gate warns or blocks: a drop past them triggers."""
+    """How far the scores may drop before the gate warns or blocks.
+
+    Accuracy drops in percentage points, and a drop past its threshold
+    triggers. The Judge mean drops on its 1-5 scale, and a drop of its
+    threshold or more triggers.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -34,6 +39,30 @@ class Thresholds(BaseModel):
     critical: float = Field(default=8, ge=0, le=100)
     # A single category's drop past it blocks even when overall accuracy rises: a Category collapse
     category_collapse: float = Field(default=25, ge=0, le=100)
+    # A drop in the Judge mean of this much or more warns
+    judge_mean_warning: float = Field(default=0.3, gt=0, le=4)
+    # A drop in the Judge mean of this much or more blocks
+    judge_mean_critical: float = Field(default=0.6, gt=0, le=4)
+
+
+class Provider(StrEnum):
+    ANTHROPIC = "anthropic"
+    OLLAMA = "ollama"
+
+
+class JudgeScorer(BaseModel):
+    """The Judge: an LLM that grades each case's summary against the expected one, from 1 to 5, with its rubric.
+
+    Its provider and model are part of what the Suite measures: another
+    Judge's scores don't compare with the Baseline's.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    provider: Provider = Provider.ANTHROPIC
+    model: str = Field(default="claude-sonnet-5-5", min_length=1)
+    # The system prompt that tells the Judge how to grade
+    rubric: str = Field(min_length=1)
 
 
 class Scorers(BaseModel):
@@ -43,6 +72,8 @@ class Scorers(BaseModel):
 
     # The predicted category must equal the expected one
     category: Literal["exact-match"] = "exact-match"
+    # None for a Suite without a Judge, whose outputs have no summary to grade
+    judge: JudgeScorer | None = None
 
 
 class Suite(BaseModel):
@@ -76,25 +107,22 @@ class Suite(BaseModel):
 
     @property
     def version(self) -> str:
-        """The hash of what the Suite measures: its Golden dataset and its Scorers.
+        """The hash of what the Suite measures: its Golden dataset and its Scorers, the Judge's rubric, provider and model
+        included.
 
         The thresholds and the repeats are left out, so tuning the gate keeps
         the Baseline comparable. The cases are sorted by id, so reordering the
-        lines of the Golden dataset changes nothing.
+        lines of the Golden dataset changes nothing. A Suite without a Judge
+        hashes as it did before Judges were Scorers.
         """
         return _digest(
             {
                 "golden_dataset": sorted(
                     (case.model_dump(mode="json") for case in self.golden_dataset.cases), key=lambda case: case["id"]
                 ),
-                "scorers": self.scorers.model_dump(mode="json"),
+                "scorers": self.scorers.model_dump(mode="json", exclude_none=True),
             }
         )
-
-
-class Provider(StrEnum):
-    ANTHROPIC = "anthropic"
-    OLLAMA = "ollama"
 
 
 class Parameters(BaseModel):

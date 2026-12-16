@@ -170,7 +170,7 @@ def test_upgrade_adopts_a_history_created_before_migrations_and_keeps_its_runs(t
                 predicted_summary="Predicted.",
                 difficulty=Difficulty.HARD,
                 votes=(Vote(category=Category.TECHNICAL, latency_ms=812.5, input_tokens=300, output_tokens=40),),
-                summary_score=3,
+                judge_score=3,
             )
         ],
     )
@@ -216,7 +216,7 @@ def test_upgrade_keeps_the_runs_stored_before_the_dataset_hash_rename(database_u
                 predicted_summary="Predicted.",
                 difficulty=Difficulty.EASY,
                 votes=(Vote(category=Category.ACCOUNT, latency_ms=90.0, input_tokens=10, output_tokens=5),),
-                summary_score=4,
+                judge_score=4,
             )
         ],
     )
@@ -337,6 +337,40 @@ def test_upgrade_marks_every_run_stored_before_incomplete_runs_as_complete(datab
 
     assert stored is not None
     assert stored.complete is True
+
+
+def test_upgrade_keeps_the_judge_scores_stored_before_they_were_named_after_the_judge(database_url):
+    _migrated_to(database_url, "0006")
+    run_id = uuid.uuid4()
+    with _connection(database_url) as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (id, timestamp, model, prompt_version, prompt_hash, dataset_hash, judge_model) "
+                "VALUES (:id, '2026-03-01T09:30:00+00:00', 'qwen2.5:7b', 1, 'prompt-hash', 'dataset-hash', 'qwen2.5:7b')"
+            ),
+            {"id": str(run_id)},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO case_results (run_id, case_id, expected_category, expected_summary, predicted_summary, "
+                "success, flaky, difficulty, summary_score) "
+                "VALUES (:run_id, 'billing-001', 'billing', 'Expected.', 'Predicted.', :passed, :steady, 'easy', 4)"
+            ),
+            {"run_id": str(run_id), "passed": True, "steady": False},
+        )
+        connection.execute(
+            text("INSERT INTO case_votes (run_id, case_id, repeat, category) VALUES (:run_id, 'billing-001', 1, 'billing')"),
+            {"run_id": str(run_id)},
+        )
+
+    with RunHistory(database_url) as history:
+        history.upgrade()
+        stored = history.latest_run()
+        [summary] = history.summaries(limit=1)
+
+    assert stored is not None
+    assert stored.result_cases[0].judge_score == 4
+    assert summary.judge_mean == 4.0
 
 
 def test_upgrading_an_upgraded_history_changes_nothing(database_url, factory):

@@ -63,12 +63,34 @@ def test_a_variable_named_after_a_whole_group_is_rejected_with_a_message(run_cli
 
 
 def test_a_renamed_variable_still_in_dotenv_draws_a_warning_naming_its_new_name(email_triage, ollama, run_cli):
-    Path(".env").write_text("OLLAMA_MODEL=llama3\n")
+    Path(".env").write_text("SLACK_WEBHOOK_URL=https://hooks.slack.test/old\n")
 
     result = _gate_against_a_matching_baseline(email_triage, ollama, run_cli)
 
     assert result.exit_code == 0
-    assert "OLLAMA_MODEL is no longer read: set LLM__MODEL instead" in result.stderr
+    assert "SLACK_WEBHOOK_URL is no longer read: set SLACK__WEBHOOK_URL instead." in result.stderr
+
+
+@pytest.mark.parametrize("variable", ["OLLAMA_MODEL", "LLM__MODEL", "JUDGE_MODEL", "JUDGE__MODEL"])
+def test_a_variable_that_named_a_model_draws_a_warning_that_the_suite_declares_it(email_triage, ollama, run_cli, variable):
+    Path(".env").write_text(f"{variable}=llama3\n")
+
+    result = _gate_against_a_matching_baseline(email_triage, ollama, run_cli)
+
+    assert result.exit_code == 0
+    assert (
+        f"{variable} is no longer read: a Suite declares its Variant's model in variant.yaml, "
+        "and its Judge's provider and model in suite.yaml."
+    ) in result.stderr
+
+
+def test_an_invalid_judge_concurrency_stops_the_cli_before_any_call(email_triage, run_cli, monkeypatch):
+    monkeypatch.setenv("JUDGE__CONCURRENCY", "0")
+
+    result = run_cli("gate", "email-triage", "--no-history")
+
+    assert result.exit_code == 2
+    assert "JUDGE__CONCURRENCY: Input should be greater than or equal to 1" in result.stderr
 
 
 @pytest.mark.parametrize(

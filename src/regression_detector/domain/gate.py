@@ -8,6 +8,11 @@ from .models import Category, GateStatus, RunDiff
 from .suite import Thresholds
 
 
+def judge_mean_drop(delta: float) -> float:
+    """A delta in the Judge mean (-0.3) as the drop on its 1-5 scale (0.3), rounded so that 3.7 - 4.0 drops exactly 0.3."""
+    return round(-delta, 6)
+
+
 def drop_in_points(delta: float) -> float:
     """A delta in accuracy (-0.05) as the points it dropped (5.0), rounded so that 9/12 - 12/12 drops exactly 25.
 
@@ -25,6 +30,8 @@ class Signal(StrEnum):
     CATEGORY_COLLAPSE = "category_collapse"
     # A case that passed in the Baseline fails in the Candidate run
     REGRESSIONS = "regressions"
+    # The Judge mean dropped by the warning or the critical threshold or more
+    JUDGE_MEAN_DROP = "judge_mean_drop"
 
 
 class TriggeredSignal(BaseModel):
@@ -34,9 +41,9 @@ class TriggeredSignal(BaseModel):
 
     signal: Signal
     status: GateStatus
-    # The points dropped, or the number of Regressions
+    # The points accuracy dropped, the number of Regressions, or how much the Judge mean dropped on its 1-5 scale
     value: float
-    # The threshold the drop exceeded, in points; None for Regressions, where any one counts
+    # The threshold the drop exceeded, or that the Judge mean's drop reached; None for Regressions, where any one counts
     threshold: float | None
     # The category that collapsed
     category: Category | None = None
@@ -53,6 +60,8 @@ class TriggeredSignal(BaseModel):
             case Signal.REGRESSIONS:
                 count = int(self.value)
                 return f"{count} Regression{'s' if count != 1 else ''} ({self.status} at any)"
+            case Signal.JUDGE_MEAN_DROP:
+                return f"Judge mean dropped {self.value:.2f} ({self.status} at {self.threshold:g} or more)"
 
     def _exceeded(self) -> str:
         """The threshold a drop exceeded, and why it only warns when Flaky cases took it there."""
@@ -79,6 +88,8 @@ def decide(diff: RunDiff, thresholds: Thresholds) -> GateDecision:
     - Any Regression is WARNING, even when the net delta is positive (Churn).
     - A drop that its Regressions on Flaky cases alone take past its critical threshold is WARNING instead,
       marked flaky: a Flaky case can't block a merge (ADR-0003). Its Regressions still warn.
+    - The Judge mean dropping by `judge_mean_critical` or more is CRITICAL, and by `judge_mean_warning` or more,
+      WARNING, even when every case passes. Without a Judge mean in both Runs, it raises nothing.
     """
     t = thresholds
     signals: list[TriggeredSignal] = []
@@ -121,6 +132,15 @@ def decide(diff: RunDiff, thresholds: Thresholds) -> GateDecision:
         signals.append(
             TriggeredSignal(signal=Signal.REGRESSIONS, status=GateStatus.WARNING, value=len(diff.regressions), threshold=None)
         )
+
+    if diff.judge_mean_delta is not None:
+        judge_drop = judge_mean_drop(diff.judge_mean_delta)
+        for status, threshold in ((GateStatus.CRITICAL, t.judge_mean_critical), (GateStatus.WARNING, t.judge_mean_warning)):
+            if judge_drop >= threshold:
+                signals.append(
+                    TriggeredSignal(signal=Signal.JUDGE_MEAN_DROP, status=status, value=judge_drop, threshold=threshold)
+                )
+                break
 
     return GateDecision(
         status=max((s.status for s in signals), key=_STATUS_ORDER.index, default=GateStatus.OK), signals=tuple(signals)

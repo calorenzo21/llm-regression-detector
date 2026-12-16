@@ -9,7 +9,7 @@ A feature under test, packaged as its **Golden dataset**, its **Scorers**, how m
 _Avoid_: test suite, benchmark, eval set
 
 **Suite version**:
-The identity of a **Suite**'s **Golden dataset** and **Scorers**. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold or the repeats does not change it.
+The identity of a **Suite**'s **Golden dataset** and **Scorers**, its **Judge**'s rubric, provider and model included. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold or the repeats does not change it.
 
 **Golden dataset**:
 The labeled cases a **Suite** scores every **Run** against.
@@ -20,8 +20,12 @@ A rule that grades one aspect of a case's output, such as whether the category m
 _Avoid_: metric, evaluator
 
 **Judge**:
-An LLM that grades a predicted summary against the expected one using a rubric.
+The **Scorer** in which an LLM grades a case's predicted summary against the expected one, from 1 to 5, using a rubric. Its **Suite** declares the rubric, the provider and the model, apart from the **Variant**'s.
 _Avoid_: grader, evaluator
+
+**Judge mean**:
+The mean of the **Judge**'s scores in a **Run**, over the cases it scored. A case the Judge left unscored is left out of it.
+_Avoid_: summary score, average score
 
 **Variant**:
 The prompt, provider, model and parameters that a **Run** evaluates.
@@ -92,7 +96,7 @@ The outcome of comparing a **Candidate run** with its **Baseline**: ok, warning 
 _Avoid_: run status, severity, verdict
 
 **Signal**:
-A gate rule that a comparison triggered, with the value that triggered it: an overall accuracy drop, a **Category collapse** or a **Regression**. The **Gate status** is the most severe status its signals raise.
+A gate rule that a comparison triggered, with the value that triggered it: an overall accuracy drop, a **Category collapse**, a **Regression** or a drop in the **Judge mean**. The **Gate status** is the most severe status its signals raise.
 _Avoid_: reason, trigger
 
 **Flaky case**:
