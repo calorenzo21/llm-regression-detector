@@ -27,6 +27,16 @@ def test_each_case_repeats_three_times_by_default(email_triage, ollama, gate):
     assert "8 cases, 3 repeats each" in result.stdout
 
 
+def test_a_suite_that_runs_each_case_once_says_so(email_triage, ollama, gate):
+    (email_triage.directory / "suite.yaml").write_text(SUITE_YAML + "repeats: 1\n")
+    classify(email_triage, ollama)
+
+    result = gate()
+
+    assert len(ollama.chats) == 8
+    assert "8 cases, 1 repeat each" in result.stdout
+
+
 @pytest.mark.parametrize(("setting", "bound"), [("3", 3), (None, 8)], ids=["set to 3", "default"])
 def test_llm_concurrency_bounds_the_calls_in_flight(email_triage, ollama, gate, monkeypatch, setting, bound):
     # 12 cases, more than the default bound

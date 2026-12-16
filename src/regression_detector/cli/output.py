@@ -190,6 +190,11 @@ def _table(headers: Sequence[str], right_aligned: int = 0) -> Table:
     return table
 
 
+def _repeats(count: int) -> str:
+    """How many times a Run executes each case, in words."""
+    return f"{count} repeat" if count == 1 else f"{count} repeats"
+
+
 def _log_case(progress: CaseProgress) -> None:
     logger.info("Case %d/%d %s: %s", progress.index, progress.total, progress.case_id, "pass" if progress.success else "fail")
 
@@ -395,7 +400,8 @@ class _TextSuiteGateObserver:
     def evaluation_started(self, start: SuiteEvaluationStart) -> None:
         suite, variant = start.suite, start.variant
         self._console.print(
-            f"Gating Suite {suite.name} (version {suite.version[:12]}): {start.case_count} cases, {start.repeats} repeats each, "
+            f"Gating Suite {suite.name} (version {suite.version[:12]}): "
+            f"{start.case_count} cases, {_repeats(start.repeats)} each, "
             f"Variant {variant.provider} {variant.model}, {variant.prompt_file} (fingerprint {variant.fingerprint[:12]})"
         )
         self._console.print()
@@ -409,10 +415,10 @@ class _LoggedSuiteGateObserver:
 
     def evaluation_started(self, start: SuiteEvaluationStart) -> None:
         logger.info(
-            "Gating Suite %s: %d cases, %d repeats each, Variant %s",
+            "Gating Suite %s: %d cases, %s each, Variant %s",
             start.suite.name,
             start.case_count,
-            start.repeats,
+            _repeats(start.repeats),
             start.variant.fingerprint[:12],
         )
 

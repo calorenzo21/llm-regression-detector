@@ -4,8 +4,9 @@
 # the job: 1 critical, 2 usage error, 3 Promotion required, 4 infrastructure
 # error. Lint and tests run separately in ci.yml, on every PR.
 #
-# Runtime note: the model runs on the runner's CPU (no GPU). With qwen2.5:7b
-# and 3 repeats a Run makes 120 calls and takes ~30-90 min. For real teams: a
+# Runtime note: the model runs on the runner's CPU (no GPU), ~25-35 s a call.
+# With qwen2.5:7b and email-triage's single repeat a Run makes 40 calls and
+# takes ~15-25 min; each extra repeat adds as much again. For real teams: a
 # self-hosted runner with a GPU, or a smaller model with its own Baseline.
 name: eval-regression-gate
 
@@ -23,7 +24,7 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     env:
       # One classification takes ~15 s on the runner's CPU; the default 120 s
       # deadline per call leaves too little room for a slow runner.
@@ -67,8 +68,10 @@ jobs:
           # Without pipefail the step takes tee's exit code and a CRITICAL
           # Gate status passes. tee still writes the output for the PR comment.
           # The runner keeps no state, so the Run goes to no Run history.
+          # --verbose logs each case as it ends to stderr, so the job's log shows
+          # the Run's progress; the PR comment takes only stdout.
           set -o pipefail
-          uv run regression-detector gate email-triage --no-history | tee eval-output.txt
+          uv run regression-detector gate email-triage --no-history --verbose | tee eval-output.txt
 
       - name: Upload the reports
         if: always()
