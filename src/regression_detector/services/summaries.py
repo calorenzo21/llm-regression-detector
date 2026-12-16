@@ -34,12 +34,13 @@ class DriftCheck:
 
 @dataclass(frozen=True)
 class CaseProgress:
-    """The `index`-th of `total` cases, just scored."""
+    """The `index`-th of `total` cases, just scored, and why each of its invalid votes is one."""
 
     index: int
     total: int
     case_id: str
     success: bool
+    invalid_votes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

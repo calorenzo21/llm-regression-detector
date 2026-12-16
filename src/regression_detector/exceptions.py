@@ -26,16 +26,17 @@ class RunFileError(UsageError):
     """The Run file handed to promote is missing, or isn't a JSON report the gate wrote."""
 
 
-class InvalidOutputError(RegressionDetectorError):
-    """The LLM answered, but its answer does not parse into the requested schema."""
-
-
 class InfrastructureError(RegressionDetectorError):
     """An external system failed, so there is no result to judge."""
 
 
 class LLMTransportError(InfrastructureError):
     """The LLM provider could not be reached, or refused the call."""
+
+
+class UnfinishedAnswerError(InfrastructureError):
+    """The model stopped before it finished its answer for a reason outside the Variant, such as the adapter's token
+    budget, so the answer can't count as a vote."""
 
 
 class ReportError(InfrastructureError):

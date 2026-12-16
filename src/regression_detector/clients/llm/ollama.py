@@ -8,7 +8,7 @@ import httpx2
 from pydantic import BaseModel, ValidationError
 
 from ...domain.models import CallStats, Message
-from ...exceptions import InvalidOutputError, LLMTransportError
+from ...exceptions import LLMTransportError
 from .base import LLMClient, LLMResponse
 
 
@@ -60,19 +60,17 @@ class OllamaClient(LLMClient):
             chat = _ChatResponse.model_validate_json(response.content)
         except ValidationError as exc:
             raise LLMTransportError(f"Ollama at {self._host} sent something other than a chat response") from exc
-        try:
-            output = output_schema.model_validate_json(chat.message.content)
-        except ValidationError as exc:
-            raise InvalidOutputError(
-                f"{self.model} answered outside the {output_schema.__name__} schema: {chat.message.content[:200]!r}"
-            ) from exc
-
         stats = CallStats(
             # Ollama reports the real duration; the wall clock is the fallback
             latency_ms=chat.total_duration / 1_000_000 if chat.total_duration else wall_ms,
             input_tokens=chat.prompt_eval_count,
             output_tokens=chat.eval_count,
         )
+        try:
+            output = output_schema.model_validate_json(chat.message.content)
+        except ValidationError:
+            invalid = f"{self.model} answered outside the {output_schema.__name__} schema: {chat.message.content[:200]!r}"
+            return LLMResponse(output=None, stats=stats, invalid=invalid)
         return LLMResponse(output=output, stats=stats)
 
     async def _post_chat(self, body: dict[str, object]) -> httpx2.Response:

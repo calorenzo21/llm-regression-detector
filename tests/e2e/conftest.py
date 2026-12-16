@@ -3,7 +3,7 @@
 import json
 import os
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import cycle
@@ -163,6 +163,15 @@ class SuiteDirectory:
     def priced(self, price: tuple[float, float]) -> None:
         """Declare a Price in the Suite's variant.yaml, in USD per million input and output tokens."""
         (self.directory / "variant.yaml").write_text(variant_yaml(price=price))
+
+    def declares_only(self, categories: Sequence[Category], thresholds: str = "") -> None:
+        """Declare only `categories` in suite.yaml, with `thresholds`, and drop every other category's cases."""
+        declared = ", ".join(categories)
+        (self.directory / "suite.yaml").write_text(
+            SUITE_YAML.replace("[billing, technical, account, general]", f"[{declared}]") + thresholds
+        )
+        self.cases[:] = [case for case in self.cases if case.expected_category in categories]
+        (self.directory / "golden_dataset.jsonl").write_text("".join(case.model_dump_json() + "\n" for case in self.cases))
 
     def add_cases(self, count: int) -> None:
         """Append `count` cases to the Golden dataset, the categories in turn."""

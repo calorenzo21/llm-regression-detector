@@ -3,12 +3,13 @@
 from typing import Any
 
 from ..domain.baseline_gate import BaselineComparison, GateResult
-from ..domain.models import CaseDiff
+from ..domain.models import CaseDiff, CaseOutcome
 from ..domain.records import GatedRun, RunRecord
 
 
 def gate_document(candidate: RunRecord, baseline: RunRecord | None, result: GateResult) -> dict[str, Any]:
-    """The Gate status and its signals, what Promotion requires, both Runs with their Footprints, and their comparison.
+    """The Gate status and its signals, what Promotion requires, both Runs with their Footprints, their comparison, and
+    the Candidate run's cases with invalid votes.
 
     The Gate status and the Candidate run are a GatedRun, the Run file promote
     reads back: the Candidate run is recorded whole, as a Baseline file would
@@ -22,6 +23,7 @@ def gate_document(candidate: RunRecord, baseline: RunRecord | None, result: Gate
         "promotion_required": result.promotion_required,
         "baseline": baseline.model_dump(mode="json", exclude={"cases"}) if baseline is not None else None,
         "comparison": _comparison(comparison) if comparison is not None else None,
+        "invalid_votes": [_invalid_votes(case) for case in candidate.cases if case.invalid_votes],
     }
 
 
@@ -67,4 +69,13 @@ def _flaky_case(case: CaseDiff) -> dict[str, Any]:
         "expected": case.candidate.expected_category,
         "baseline": [vote.category for vote in case.baseline.votes],
         "candidate": [vote.category for vote in case.candidate.votes],
+    }
+
+
+def _invalid_votes(case: CaseOutcome) -> dict[str, Any]:
+    """A case of the Candidate run with a repeat that returned no valid category, with its votes in the order they ran."""
+    return {
+        "case_id": case.case_id,
+        "expected": case.expected_category,
+        "votes": [vote.category for vote in case.votes],
     }

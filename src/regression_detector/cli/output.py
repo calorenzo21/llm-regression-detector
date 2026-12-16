@@ -92,8 +92,9 @@ class TextOutput:
             console.print(_footprint(candidate.footprint))
             console.print()
             _candidate_flaky_cases(console, [case for case in candidate.cases if case.flaky])
+            _invalid_votes(console, candidate.cases)
         else:
-            _suite_comparison(console, summary.baseline, result.comparison)
+            _suite_comparison(console, summary.baseline, candidate, result.comparison)
         if summary.promotion_required is not None:
             console.print(_promotion_required(summary), style="bold yellow")
             console.print()
@@ -196,11 +197,15 @@ def _repeats(count: int) -> str:
 
 
 def _log_case(progress: CaseProgress) -> None:
+    """The case's result for --verbose, and a warning for each of its invalid votes, which says why it is one."""
+    for reason in progress.invalid_votes:
+        logger.warning("Case %s voted for no category: %s", progress.case_id, reason)
     logger.info("Case %d/%d %s: %s", progress.index, progress.total, progress.case_id, "pass" if progress.success else "fail")
 
 
-def _suite_comparison(console: Console, baseline: RunRecord, comparison: BaselineComparison) -> None:
-    """The Candidate run against its Baseline: accuracy, each category with its cases, the flipped cases and the signals."""
+def _suite_comparison(console: Console, baseline: RunRecord, candidate: RunRecord, comparison: BaselineComparison) -> None:
+    """The Candidate run against its Baseline: accuracy, each category with its cases, the flipped, Flaky and invalid-vote
+    cases, and the signals."""
     diff, decision = comparison.diff, comparison.decision
     console.rule("Candidate run against its Baseline")
     console.print(
@@ -232,6 +237,7 @@ def _suite_comparison(console: Console, baseline: RunRecord, comparison: Baselin
 
     _flipped_cases(console, diff.regressions, diff.improvements)
     _flaky_cases(console, diff.flaky)
+    _invalid_votes(console, candidate.cases)
 
     if decision.signals:
         console.print("Signals", style="bold")
@@ -332,6 +338,21 @@ def _candidate_flaky_cases(console: Console, cases: list[CaseOutcome]) -> None:
     console.print(f"Flaky cases ({len(cases)})", style="bold")
     table = _table(["Case", "Expected", "Votes"])
     for case in cases:
+        table.add_row(case.case_id, case.expected_category, _votes(case))
+    console.print(table)
+    console.print()
+
+
+def _invalid_votes(console: Console, cases: Sequence[CaseOutcome]) -> None:
+    """Each case of the Candidate run with a repeat that returned no valid category, with every vote."""
+    invalid = [case for case in cases if case.invalid_votes]
+    if not invalid:
+        console.print("Cases with invalid votes: none")
+        console.print()
+        return
+    console.print(f"Cases with invalid votes ({len(invalid)})", style="bold")
+    table = _table(["Case", "Expected", "Votes"])
+    for case in invalid:
         table.add_row(case.case_id, case.expected_category, _votes(case))
     console.print(table)
     console.print()

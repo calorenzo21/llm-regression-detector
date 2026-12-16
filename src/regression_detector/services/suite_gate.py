@@ -95,6 +95,7 @@ class SuiteGate:
                 variant.prompt,
                 suite.golden_dataset,
                 llm,
+                categories=suite.categories,
                 repeats=suite.repeats,
                 concurrency=self._concurrency,
                 on_case=observer.case_evaluated,

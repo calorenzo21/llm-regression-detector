@@ -2,15 +2,45 @@
 
 import asyncio
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from ..clients.llm import LLMClient, LLMResponse
 from ..domain.classifier import get_messages
 from ..domain.judge import verdict_messages
-from ..domain.models import CaseResult, ClassifierOutput, Dataset, DatasetCase, JudgeVerdict, PromptConfig, Run, Vote
-from ..exceptions import InvalidOutputError
+from ..domain.models import (
+    CaseResult,
+    Category,
+    ClassifierOutput,
+    Dataset,
+    DatasetCase,
+    JudgeVerdict,
+    PromptConfig,
+    Run,
+    Vote,
+)
 from .summaries import CaseProgress
+
+
+@dataclass(frozen=True)
+class _Ballot:
+    """One repeat of a case: its vote, the summary that came with a valid one, and why an invalid one is invalid."""
+
+    vote: Vote
+    summary: str | None
+    invalid: str | None
+
+    @classmethod
+    def of(cls, response: LLMResponse[ClassifierOutput], categories: Collection[Category], model: str) -> "_Ballot":
+        # CallStats names its figures as a vote records them
+        stats = response.stats.model_dump()
+        if response.output is None:
+            return cls(Vote(category=None, **stats), summary=None, invalid=response.invalid)
+        if response.output.category not in categories:
+            invalid = f"{model} answered {response.output.category}, which the Suite does not declare"
+            return cls(Vote(category=None, **stats), summary=None, invalid=invalid)
+        return cls(Vote(category=response.output.category, **stats), summary=response.output.summary, invalid=None)
 
 
 async def classify(llm: LLMClient, email: str, prompt: PromptConfig) -> LLMResponse[ClassifierOutput]:
@@ -23,12 +53,8 @@ async def judge_summary(
     reference_summary: str,
     predicted_summary: str,
 ) -> JudgeVerdict | None:
-    """The Judge's verdict, or None when its answer does not parse into one."""
-    try:
-        response = await llm.complete(verdict_messages(email, reference_summary, predicted_summary), JudgeVerdict)
-    except InvalidOutputError:
-        # A capricious Judge must not sink a whole Run: the case stays unscored
-        return None
+    """The Judge's verdict, or None when its answer does not parse into one: a capricious Judge leaves the case unscored."""
+    response = await llm.complete(verdict_messages(email, reference_summary, predicted_summary), JudgeVerdict)
     return response.output
 
 
@@ -37,12 +63,16 @@ async def evaluate_variant(
     dataset: Dataset,
     llm: LLMClient,
     *,
+    categories: Collection[Category],
     repeats: int,
     concurrency: int,
     judge: LLMClient | None = None,
     on_case: Callable[[CaseProgress], None] | None = None,
 ) -> Run:
     """Classify each case of the Golden dataset `repeats` times, each repeat a vote, and return the Run.
+
+    A repeat whose answer doesn't parse, or names none of the Suite's
+    `categories`, votes for no category, which counts against its case.
 
     The cases run concurrently, with at most `concurrency` calls in flight;
     a case's repeats run one after another. The Run lists the cases in the
@@ -58,23 +88,24 @@ async def evaluate_variant(
 
     async def evaluate_case(case: DatasetCase) -> CaseResult:
         nonlocal scored
-        responses: list[LLMResponse[ClassifierOutput]] = []
+        ballots: list[_Ballot] = []
         for _ in range(repeats):
             async with calls:
-                responses.append(await classify(llm, case.email, prompt_config))
+                ballots.append(_Ballot.of(await classify(llm, case.email, prompt_config), categories, llm.model))
+        summaries = [(ballot.vote.category, ballot.summary) for ballot in ballots if ballot.summary is not None]
         result = CaseResult(
             case_id=case.id,
             run_id=run_id,
             expected_category=case.expected_category,
             expected_summary=case.expected_summary,
-            predicted_summary=responses[0].output.summary,
+            # Empty when no repeat's vote is valid
+            predicted_summary=summaries[0][1] if summaries else "",
             difficulty=case.difficulty,
-            # CallStats names its figures as a vote records them
-            votes=tuple(Vote(category=response.output.category, **response.stats.model_dump()) for response in responses),
+            votes=tuple(ballot.vote for ballot in ballots),
         )
         # The summary of the first repeat that returned the case's prediction, so the two agree
         summary = next(
-            (response.output.summary for response in responses if response.output.category == result.predicted_category),
+            (summary for category, summary in summaries if category == result.predicted_category),
             result.predicted_summary,
         )
 
@@ -88,7 +119,15 @@ async def evaluate_variant(
 
         scored += 1
         if on_case is not None:
-            on_case(CaseProgress(index=scored, total=len(dataset.cases), case_id=case.id, success=result.success))
+            on_case(
+                CaseProgress(
+                    index=scored,
+                    total=len(dataset.cases),
+                    case_id=case.id,
+                    success=result.success,
+                    invalid_votes=tuple(ballot.invalid for ballot in ballots if ballot.invalid is not None),
+                )
+            )
         return result.model_copy(update={"predicted_summary": summary, "summary_score": summary_score})
 
     tasks = [asyncio.create_task(evaluate_case(case)) for case in dataset.cases]

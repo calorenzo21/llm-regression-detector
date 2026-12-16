@@ -154,6 +154,11 @@ class CaseOutcome(BaseModel):
         """Whether the repeats disagree, which makes the case a Flaky case."""
         return len({vote.category for vote in self.votes}) > 1
 
+    @property
+    def invalid_votes(self) -> int:
+        """How many of its repeats returned no valid category."""
+        return sum(1 for vote in self.votes if vote.category is None)
+
 
 class CaseResult(CaseOutcome):
     """Everything a Run measured of one case."""

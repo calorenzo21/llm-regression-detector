@@ -1,4 +1,4 @@
-"""What gate does when Ollama fails, stalls or answers outside the requested schema: exit 4, with no gate decision."""
+"""What gate does when Ollama fails or stalls: exit 4, with no gate decision."""
 
 import httpx2
 import pytest
@@ -29,15 +29,6 @@ def test_a_model_ollama_refuses_stops_the_run_with_ollamas_reason(email_triage, 
 
     assert result.exit_code == 4
     assert 'answered HTTP 404: model "qwen2.5:7b" not found, try pulling it first' in result.stderr
-
-
-def test_a_classification_outside_the_schema_stops_the_run(email_triage, ollama, gate_without_history):
-    ollama.answers_classification(email_triage.cases[0].email, '{"category": "refunds", "summary": "Wants money back."}')
-
-    result = gate_without_history()
-
-    assert result.exit_code == 4
-    assert "answered outside the ClassifierOutput schema" in result.stderr
 
 
 def test_a_classification_slower_than_the_llm_timeout_stops_the_run(email_triage, ollama, gate_without_history, monkeypatch):
