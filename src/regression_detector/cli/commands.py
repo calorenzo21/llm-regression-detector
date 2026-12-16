@@ -108,7 +108,7 @@ def gate(
     variant: Annotated[
         Path | None, typer.Option(help="A variant.yaml to evaluate instead of the Suite's own.", dir_okay=False)
     ] = None,
-    out_dir: Annotated[Path, typer.Option(help="Where to write the HTML and JSON reports.", file_okay=False)] = Path("reports"),
+    out_dir: Annotated[Path, typer.Option(help="Where the reports go: HTML, JSON, Markdown.", file_okay=False)] = Path("reports"),
     no_history: Annotated[bool, typer.Option("--no-history", help="Leave the Candidate run out of Run history.")] = False,
     db: DbOption = None,
     output_format: FormatOption = OutputFormat.TEXT,

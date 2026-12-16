@@ -1,6 +1,6 @@
 """The Markdown report of a Suite's gate, which CI posts verbatim as the PR comment and the job's step summary."""
 
-from ..domain.baseline_gate import GateResult
+from ..domain.baseline_gate import GateResult, PromotionReason
 from ..domain.gate import TriggeredSignal
 from ..domain.models import CaseDiff, CaseOutcome, FigureDelta, FootprintDelta, GateStatus, RunDiff
 from ..domain.records import RunRecord
@@ -10,13 +10,21 @@ _STATUS = {GateStatus.OK: "✅ **OK**", GateStatus.WARNING: "⚠️ **WARNING**"
 
 
 def render_gate_markdown(candidate: RunRecord, baseline: RunRecord | None, result: GateResult) -> str:
-    """The report of a Candidate run against its Baseline: the Gate status and the signals behind it, each category's
-    accuracy, the Judge mean, both Footprints, and every case that flipped or is a Flaky case."""
+    """The report of a Candidate run against its Baseline: the Gate status and the signals behind it, why Promotion is
+    required when it is, each category's accuracy, the Judge mean, both Footprints, and every case that flipped or is a
+    Flaky case.
+
+    Without a comparable Baseline there is no Gate status: the report says why Promotion is required and shows the
+    Candidate run's own figures.
+    """
     sections = [f"## Regression gate: {candidate.suite.name}"]
     comparison = result.comparison
     if comparison is not None:
-        diff = comparison.diff
         sections.append(_gate_status(comparison.decision.status, comparison.decision.signals))
+    if result.promotion_required is not None:
+        sections.append(_promotion_required(result.promotion_required, candidate, baseline, compared=comparison is not None))
+    if comparison is not None:
+        diff = comparison.diff
         sections.append(_accuracy(diff))
         if diff.baseline_judge_mean is not None or diff.candidate_judge_mean is not None:
             sections.append(_judge_mean(diff, candidate))
@@ -24,7 +32,23 @@ def render_gate_markdown(candidate: RunRecord, baseline: RunRecord | None, resul
         sections.append(_flipped("Regressions", diff.regressions))
         sections.append(_flipped("Improvements", diff.improvements))
         sections.append(_flaky(diff.flaky))
+    else:
+        sections += _candidate_alone(candidate)
     return "\n\n".join(sections) + "\n"
+
+
+def render_incomplete_markdown(candidate: RunRecord, case_count: int, cause: str) -> str:
+    """The report of an Incomplete run, which has no Gate status: how many of the Suite's `case_count` cases it scored,
+    and the provider failure, `cause`, that stopped it."""
+    quoted = "\n".join(f"> {line}" for line in cause.splitlines())
+    return (
+        f"## Regression gate: {candidate.suite.name}\n\n"
+        "### No gate decision\n\n"
+        f"A provider failure stopped the Run with {len(candidate.cases)} of {case_count} cases scored, "
+        f"so there is no Gate status:\n\n{quoted}\n\n"
+        "The JSON report keeps the scored cases as an Incomplete run, which Promotion refuses. "
+        "Gate the Suite again once the provider answers.\n"
+    )
 
 
 def _gate_status(status: GateStatus, signals: tuple[TriggeredSignal, ...]) -> str:
@@ -33,6 +57,67 @@ def _gate_status(status: GateStatus, signals: tuple[TriggeredSignal, ...]) -> st
     return (
         f"### Gate status\n\n{_STATUS[status]}\n\n{listed or 'No signal: the Candidate run matches its Baseline case by case.'}"
     )
+
+
+def _promotion_required(reason: PromotionReason, candidate: RunRecord, baseline: RunRecord | None, compared: bool) -> str:
+    """Why the Candidate run can't pass until a Promotion, in words."""
+    match reason:
+        case PromotionReason.NO_BASELINE:
+            why = f"Suite {candidate.suite.name} has no Baseline yet."
+        case PromotionReason.OUTDATED_BASELINE:
+            why = "The Baseline file has a schema this version of the gate doesn't read."
+        case PromotionReason.SUITE_CHANGED:
+            versions = f"`{baseline.suite.version[:12]}` → " if baseline is not None else ""
+            why = (
+                f"The Baseline is not comparable: the Suite version changed since it ({versions}"
+                f"`{candidate.suite.version[:12]}`), so its Golden dataset or Scorers differ."
+            )
+        case PromotionReason.VARIANT_CHANGED:
+            before = f"{_variant(baseline)} → " if baseline is not None else ""
+            why = f"The Variant changed since the Baseline ({before}{_variant(candidate)})."
+    consequence = (
+        "The Baseline describes the Variant main ships, so a Candidate run of another Variant passes only once it is promoted."
+        if compared
+        else "There is no Baseline to compare the Candidate run with, so it has no Gate status."
+    )
+    return f"### Promotion required\n\n{why} {consequence}"
+
+
+def _variant(record: RunRecord) -> str:
+    variant = record.variant
+    return f"{variant.provider} `{variant.model}` `{variant.fingerprint[:12]}`"
+
+
+def _candidate_alone(candidate: RunRecord) -> list[str]:
+    """The sections of a Candidate run that has no Baseline to compare with: its own accuracy, Judge mean, Footprint and
+    Flaky cases."""
+    rows = [f"| **Overall** | {len(candidate.cases)} | {candidate.accuracy:.2%} |"]
+    rows += [f"| {category} | {score.cases} | {score.accuracy:.2%} |" for category, score in candidate.categories.items()]
+    sections = [_table("### Accuracy by category", ["", "Cases", "Candidate"], rows, numeric_from=1)]
+    if candidate.judge_mean is not None:
+        scored = sum(1 for case in candidate.cases if case.judge_score is not None)
+        sections.append(
+            _table(
+                "### Judge mean",
+                ["Candidate"],
+                [f"| {mean(candidate.judge_mean)} |"],
+                numeric_from=0,
+                note=f"The Judge's 1-5 grade of each summary, over the {scored} of {len(candidate.cases)} cases it scored.",
+            )
+        )
+    footprint = [f"| {label} | {figure(getattr(candidate.footprint, name), unit)} |" for name, label, unit in FIGURES]
+    sections.append(_table("### Footprint", ["", "Candidate"], footprint, numeric_from=1))
+    sections += [f"### {title}\n\nNo Baseline to compare with." for title in ("Regressions", "Improvements")]
+    flaky = [f"| `{case.case_id}` | {case.expected_category} | {_votes(case)} |" for case in candidate.cases if case.flaky]
+    sections.append(
+        _table(
+            f"### Flaky cases ({len(flaky)})",
+            ["Case", "Expected", "Votes"],
+            flaky,
+            note="Cases whose repeats disagreed. A Regression on one warns, but never blocks.",
+        )
+    )
+    return sections
 
 
 def _accuracy(diff: RunDiff) -> str:

@@ -101,3 +101,56 @@ def test_the_markdown_report_shows_the_footprint_against_the_baselines(email_tri
     assert _has_line(footprint, "Latency p95", "200 ms", "250 ms", "+50 ms")
     assert _has_line(footprint, "Tokens", "2,880", "3,600", "+720")
     assert _has_line(footprint, "Estimated cost", "$0.4800", "$0.6480", "+$0.1680")
+
+
+def test_without_a_baseline_the_markdown_report_requires_promotion_and_shows_the_candidate_runs_own_figures(
+    email_triage, ollama, anthropic, gate
+):
+    email_triage.judged_by()
+    email_triage.priced((100, 500))
+    for case in email_triage.cases:
+        category = "technical" if case.id == "billing-001" else case.expected_category
+        ollama.classifies(case.email, category, summary=f"Summary of {case.id}.")
+        anthropic.judges(f"Summary of {case.id}.", 4)
+    ollama.classifies_in_turn(
+        email_triage.cases[2].email, ["technical", "account", "technical"], summaries=["Summary of technical-001."] * 3
+    )
+
+    assert gate().exit_code == 3
+
+    assert not [heading for heading in _sections() if heading.startswith("Gate status")]
+    assert "Suite email-triage has no Baseline yet" in _section("Promotion required")
+    assert _has_line(_section("Accuracy"), "billing", "2", "50.00%")
+    assert _has_line(_section("Judge mean"), "4.00")
+    assert _has_line(_section("Footprint"), "Tokens", "3,600")
+    assert "No Baseline to compare with" in _section("Regressions")
+    assert "No Baseline to compare with" in _section("Improvements")
+    assert _has_line(_section("Flaky cases"), "technical-001", "technical, account, technical")
+
+
+def test_a_changed_variant_that_passes_shows_its_gate_status_and_requires_promotion(email_triage, ollama, gate):
+    email_triage.baseline(variant=email_triage.variant("variant-b.yaml", model="baseline-model"))
+    classify(email_triage, ollama)
+
+    assert gate().exit_code == 3
+
+    assert "OK" in _section("Gate status")
+    assert "The Variant changed since the Baseline" in _section("Promotion required")
+    assert "baseline-model" in _section("Promotion required")
+    assert _has_line(_section("Accuracy"), "billing", "2", "100.00%", "100.00%", "+0.00 pts")
+
+
+def test_an_incomplete_run_leaves_a_markdown_report_with_no_gate_decision_and_what_stopped_it(
+    email_triage, ollama, gate, monkeypatch
+):
+    monkeypatch.setenv("LLM__TIMEOUT_SECONDS", "0.05")
+    email_triage.baseline()
+    classify(email_triage, ollama)
+    ollama.stalls(email_triage.cases[0].email, seconds=1, times=100)
+
+    assert gate().exit_code == 4
+
+    assert not [heading for heading in _sections() if heading.startswith("Gate status")]
+    stopped = _section("No gate decision")
+    assert "7 of 8 cases" in stopped
+    assert "did not answer within 0.05s" in stopped
