@@ -1,13 +1,15 @@
 # Regression gate: it gates the Variant email-triage declares in variant.yaml
-# against the Suite's committed Baseline. Any exit code but 0 fails the job:
-# 1 critical, 2 usage error, 3 Promotion required, 4 infrastructure error.
+# against the Suite's committed Baseline, explains the result in one sticky PR
+# comment and in the job's step summary, and uploads the reports. The job's
+# result follows the gate's exit code: 0 passes, and 1 blocked (critical),
+# 2 usage error, 3 Promotion required and 4 infrastructure error fail it.
 # Lint and tests run separately in ci.yml, on every PR.
 #
-# On demand for now: a Run takes too long to wait for on every PR while the
-# gate is still being built. Start it on a branch with
+# On demand for now: a Run takes 16-27 minutes on the runner's CPU, too long
+# to wait for on every PR. Start it on a branch with
 #   gh workflow run eval-regression-gate --ref <branch>
-# and the output is commented on that branch's open PR. To gate every PR
-# again, restore the pull_request trigger below.
+# and its report is commented on that branch's open PR. To gate every PR,
+# uncomment the pull_request trigger below.
 #
 # Runtime note: the models run on the runner's CPU (no GPU), ~25-35 s a call.
 # With qwen2.5:7b and email-triage's single repeat a Run makes 40 calls, and
@@ -18,14 +20,16 @@ name: eval-regression-gate
 
 on:
   workflow_dispatch:
+  # Every PR, with no `paths`: the job's first step filters the paths instead.
+  # A workflow-level `paths` filter would not start the workflow at all on a PR
+  # that touches none of them, and a required check that never reports leaves
+  # that PR pending forever. Filtered inside the job, the check always reports:
+  # it passes with "no evaluation needed" when nothing the gate evaluates changed.
   # pull_request:
-  #   paths:
-  #     - 'suites/**'
-  #     - 'src/**'
 
 permissions:
   contents: read
-  # The default token is read-only; the job comments the Run's output on the PR.
+  # The default token is read-only; the job comments the report on the PR.
   pull-requests: write
 
 jobs:
@@ -33,6 +37,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      SUITE: email-triage
+      # What a Run evaluates, so a change to any of it needs a new Run: the
+      # Suites (Golden datasets, prompts, Variants, Judge rubrics, thresholds
+      # and Baselines); the LLM code (the clients, the domain's scoring and gate
+      # policy, the use cases, and the settings and factories that configure
+      # the clients); the pinned dependencies; and this workflow.
+      GATED_PATHS: >-
+        ^(suites/|src/regression_detector/(clients/llm|domain|services)/|src/regression_detector/(composition|config)\.py$|pyproject\.toml$|uv\.lock$|\.github/workflows/eval\.yml$)
       # One classification takes ~15 s on the runner's CPU; the default 120 s
       # deadline per call leaves too little room for a slow runner.
       LLM__TIMEOUT_SECONDS: "300"
@@ -50,23 +62,63 @@ jobs:
       UV_FROZEN: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history, so the path filter can diff against the base branch
+          fetch-depth: 0
+
+      - name: Decide whether the evaluation runs
+        id: scope
+        env:
+          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          # A fork's PR gets no secrets and a read-only token: it couldn't
+          # evaluate a paid Variant nor comment, so it skips, and says so.
+          if [ "$IS_FORK" = "true" ]; then
+            echo "evaluate=false" >> "$GITHUB_OUTPUT"
+            echo "skipped=fork" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Regression gate skipped::This PR comes from a fork, which gets no secrets, so the evaluation doesn't run. A maintainer can gate it from a branch of this repo."
+            exit 0
+          fi
+          # A PR compares with its base branch; a manual run, with main
+          base="origin/${GITHUB_BASE_REF:-main}"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          # Apart from grep, so a diff that fails fails the step instead of
+          # reading as "nothing changed"
+          files=$(git diff --name-only "$base...HEAD")
+          changed=$(echo "$files" | grep -E "$GATED_PATHS" || true)
+          if [ -z "$changed" ]; then
+            echo "evaluate=false" >> "$GITHUB_OUTPUT"
+            echo "skipped=unchanged" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Regression gate::No evaluation needed: no Suite, prompt or LLM code changed since $base."
+          else
+            echo "evaluate=true" >> "$GITHUB_OUTPUT"
+            echo "Changed since $base, so the gate evaluates:"
+            echo "$changed"
+          fi
+
       - uses: astral-sh/setup-uv@v5
+        if: steps.scope.outputs.evaluate == 'true'
       - run: uv sync
+        if: steps.scope.outputs.evaluate == 'true'
 
       - name: Read the models the Variant and the Judge declare
+        if: steps.scope.outputs.evaluate == 'true'
         run: |
           # The models to pull are the ones the Suite's files name, so CI
           # evaluates the declared Variant with the declared Judge. A Judge on
           # Anthropic pulls nothing, and leaves JUDGE_MODEL empty.
           uv run python - >> "$GITHUB_ENV" <<'PY'
+          import os
           import yaml
-          variant = yaml.safe_load(open("suites/email-triage/variant.yaml"))
-          judge = yaml.safe_load(open("suites/email-triage/suite.yaml"))["scorers"].get("judge") or {}
+          suite = f"suites/{os.environ['SUITE']}"
+          variant = yaml.safe_load(open(f"{suite}/variant.yaml"))
+          judge = yaml.safe_load(open(f"{suite}/suite.yaml"))["scorers"].get("judge") or {}
           print(f"VARIANT_MODEL={variant['model']}")
           print(f"JUDGE_MODEL={judge['model'] if judge.get('provider') == 'ollama' else ''}")
           PY
 
       - name: Cache the Ollama models
+        if: steps.scope.outputs.evaluate == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.ollama/models
@@ -75,6 +127,7 @@ jobs:
           restore-keys: ollama-${{ env.VARIANT_MODEL }}
 
       - name: Install Ollama and load the models
+        if: steps.scope.outputs.evaluate == 'true'
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           ollama serve &
@@ -87,26 +140,72 @@ jobs:
           done
 
       - name: Gate the Suite against its Baseline
-        id: eval
+        id: gate
+        if: steps.scope.outputs.evaluate == 'true'
         run: |
-          # Without pipefail the step takes tee's exit code and a CRITICAL
-          # Gate status passes. tee still writes the output for the PR comment.
+          # The step keeps the exit code instead of failing, so the report is
+          # commented whatever it is; the last step fails the job on it.
           # The runner keeps no state, so the Run goes to no Run history.
-          # --verbose logs each case as it ends to stderr, so the job's log shows
-          # the Run's progress; the PR comment takes only stdout.
-          set -o pipefail
-          uv run regression-detector gate email-triage --no-history --verbose | tee eval-output.txt
+          # --verbose logs each case as it ends to stderr, so the job's log
+          # shows the Run's progress.
+          set +e
+          uv run regression-detector gate "$SUITE" --no-history --verbose
+          echo "exit-code=$?" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: eval-report
-          path: reports/
+      - name: Write the report to the step summary
+        id: report
+        if: ${{ !cancelled() }}
+        env:
+          EVALUATE: ${{ steps.scope.outputs.evaluate }}
+          SKIPPED: ${{ steps.scope.outputs.skipped }}
+          BASE: ${{ steps.scope.outputs.base }}
+          EXIT_CODE: ${{ steps.gate.outputs.exit-code }}
+          # A PR run checks out a merge commit; the comment names the PR's own head
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # What the exit code means for the PR, and the error that fails the
+          # job unless it passed
+          case "$EVALUATE:$EXIT_CODE" in
+            false:*) outcome="" ;;
+            true:0) outcome="**Passed**: the Gate status is ok or warning." ;;
+            true:1) failure="Blocked: the Gate status is critical." ;;
+            true:2) failure="Usage error: a Suite file, the Variant or the settings are invalid. The job log says which." ;;
+            true:3) failure='Promotion required: add the `promote-baseline` label.' ;;
+            true:4) failure="Infrastructure error: there is no gate decision. The job log has the error; run the job again." ;;
+            *) failure="Infrastructure error: the gate did not run because an earlier step failed. The job log has the error." ;;
+          esac
+          [ -n "$failure" ] && outcome="**${failure%%:*}**:${failure#*:}"
+          echo "failure=$failure" >> "$GITHUB_OUTPUT"
 
-      - name: Comment on the PR
-        if: always()
+          report="reports/$SUITE.md"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # The hidden marker finds this PR's comment again on the next run
+          {
+            echo "<!-- regression-gate:$SUITE -->"
+            if [ "$EVALUATE" = "true" ] && [ -s "$report" ]; then
+              cat "$report"
+            else
+              echo "## Regression gate: $SUITE"
+              echo
+              case "$SKIPPED" in
+                fork) echo "Skipped: this PR comes from a fork, which gets no secrets, so the evaluation doesn't run." ;;
+                unchanged) echo "No evaluation needed: no Suite, prompt or LLM code changed since \`$BASE\`." ;;
+                *) echo "No report: the gate stopped before it could write one." ;;
+              esac
+            fi
+            echo
+            echo "---"
+            [ -n "$outcome" ] && echo "$outcome" && echo
+            echo "Commit \`${HEAD_SHA::12}\` · [workflow run]($run_url)$([ -d reports ] && echo ' · the reports are in its `eval-report` artifact')"
+          } > gate-comment.md
+          cat gate-comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment the report on the PR
+        # A fork's token can't comment
+        if: ${{ !cancelled() && steps.scope.outputs.skipped != 'fork' }}
         uses: actions/github-script@v7
+        env:
+          EVALUATE: ${{ steps.scope.outputs.evaluate }}
         with:
           script: |
             const fs = require('fs');
@@ -119,11 +218,37 @@ jobs:
               number = pulls[0]?.number;
             }
             if (!number) {
-              core.info('No open PR for this branch: the output is in the job log and the reports artifact.');
+              core.info('No open PR for this branch: the report is in the step summary.');
               return;
             }
-            let body = '## 🧪 Regression gate\n\n```\n';
-            try { body += fs.readFileSync('eval-output.txt', 'utf8').slice(-2500); }
-            catch { body += '(no output: the Run failed before producing results)'; }
-            body += '\n```\n_HTML and JSON reports in the workflow artifacts._';
-            await github.rest.issues.createComment({ issue_number: number, owner, repo, body });
+            // One comment per PR, found by its hidden marker and updated on every run
+            const marker = `<!-- regression-gate:${process.env.SUITE} -->`;
+            const body = fs.readFileSync('gate-comment.md', 'utf8');
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const sticky = comments.find((comment) => comment.user?.login === 'github-actions[bot]' && comment.body?.includes(marker));
+            if (sticky) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: sticky.id, body });
+              core.info(`Updated ${sticky.html_url}`);
+            } else if (process.env.EVALUATE === 'true') {
+              const { data: created } = await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+              core.info(`Created ${created.html_url}`);
+            } else {
+              // A PR that never needed an evaluation gets no comment, only the check
+              core.info('No evaluation ran and the PR has no report to update.');
+            }
+
+      - name: Upload the reports
+        # Even when the gate failed: an Incomplete run's JSON report is there too
+        if: ${{ !cancelled() && steps.scope.outputs.evaluate == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: reports/
+
+      - name: Fail the job as the gate decided
+        if: ${{ !cancelled() && steps.report.outputs.failure != '' }}
+        env:
+          FAILURE: ${{ steps.report.outputs.failure }}
+        run: |
+          echo "::error title=Regression gate::$FAILURE"
+          exit 1

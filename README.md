@@ -13,7 +13,7 @@ aprobado ese deploy. Este no.
 ```
 suites/<suite>/variant.yaml ┐
 suites/<suite>/prompts      ├─> gate ──> Candidate run ──┐
-suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> Gate status ──> reportes HTML + JSON
+suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> Gate status ──> reportes HTML + JSON + Markdown
                                                          │            (ok/warn/critical) + exit code (gate de CI)
                        suites/<suite>/baseline.json ─────┘
                                      ▲
@@ -160,9 +160,9 @@ Ningún fallo del proveedor produce un veredicto falso: o el caso recibe su voto
   los dos adaptadores y para el Judge.
 - **Si los reintentos se agotan, el Run para sin decisión.** `gate` sale con `4` y dice cuántos casos llegó a
   puntuar. Esos casos quedan como **Incomplete run** en `reports/<suite>.json` (sin Gate status ni HTML) y en el
-  historial; `history` lo marca, `drift` lo ignora y `promote` lo rechaza. Un Run que no puntuó ningún caso no
-  guarda nada. `gate` borra sus reportes anteriores antes de la primera llamada, para que ninguno de un gate
-  previo afirme un Gate status tras un `4`.
+  historial, y `reports/<suite>.md` explica que no hubo decisión y qué la paró; `history` lo marca, `drift` lo
+  ignora y `promote` lo rechaza. Un Run que no puntuó ningún caso no guarda nada. `gate` borra sus reportes
+  anteriores antes de la primera llamada, para que ninguno de un gate previo afirme un Gate status tras un `4`.
 - Una respuesta de Anthropic cortada por el `MAX_TOKENS` del adaptador para el Run: es un límite de
   configuración, no la calidad de la Variant.
 
@@ -246,7 +246,7 @@ src/regression_detector/
 ├── clients/         llm/ (LLMClient + adaptadores Anthropic y Ollama) y notifiers/ (Slack, consola)
 ├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLAlchemy)
 ├── db/              engine, tablas ORM y aplicación de las migraciones (en migrations/, fuera del paquete)
-├── reporting/       reportes HTML y JSON del gate
+├── reporting/       reportes HTML, JSON y Markdown del gate
 ├── cli/             comandos: parsean, llaman a un caso de uso y eligen el código de salida
 ├── composition.py   composition root: settings -> clientes y casos de uso (make_*)
 ├── config.py        settings tipados (entorno + .env)
@@ -258,14 +258,25 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda decenas de minutos en el CPU
-del runner; se lanza sobre una rama con `gh workflow run eval-regression-gate --ref <rama>`. Corre
-`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, con el Judge que declara `suite.yaml`
-(descarga los modelos de Ollama de los dos), contra
-`suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
-reportes como artifact, comenta el PR abierto de la rama y **falla el job con cualquier salida distinta de 0**:
-crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
-aparte, en `ci.yml`, en cada PR.
+`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda 16-27 min en el CPU del runner; se
+lanza sobre una rama con `gh workflow run eval-regression-gate --ref <rama>`. El trigger `pull_request` queda
+comentado y listo para activarse, sin `paths`: un filtro de paths a nivel de workflow dejaría pendiente para siempre
+un check requerido, así que el filtro va dentro del job.
+
+- **Filtro de paths:** el primer paso compara la rama con su base (`origin/main` en una corrida manual). Si no
+  cambió ninguna Suite, prompt ni código LLM (la lista está en `GATED_PATHS`), el job pasa y dice "No evaluation
+  needed". Un PR de un fork se salta la evaluación con un aviso visible.
+- **Gate:** corre `gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, con el Judge que
+  declara `suite.yaml` (descarga los modelos de Ollama de los dos), contra `suites/email-triage/baseline.json`
+  (commiteado, porque `results/` no viaja a CI).
+- **Reporte:** el Markdown que escribe `gate` (`reports/email-triage.md`: Gate status y Signals, tabla por categoría,
+  Regressions, Improvements, Flaky cases, Judge mean y Footprint) va a un único comentario del PR, que cada corrida
+  actualiza en vez de duplicar, y al step summary del job. Los reportes se suben como artifact `eval-report`,
+  aunque el job falle.
+- **Resultado:** el job sigue al exit code de `gate`. `0` pasa; `1` falla como bloqueado, `2` como error de uso,
+  `3` con "Promotion required: add the `promote-baseline` label" y `4` como error de infraestructura.
+
+Lint, tests y el build de la imagen Docker corren aparte, en `ci.yml`, en cada PR.
 
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
 ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
