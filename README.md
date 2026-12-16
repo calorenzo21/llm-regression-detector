@@ -187,12 +187,13 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: en PRs que tocan `suites/` o `src/` corre
+`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda ~15-25 min en el CPU
+del runner; se lanza sobre una rama con `gh workflow run eval-regression-gate --ref <rama>`. Corre
 `gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, contra
 `suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
-reportes como artifact, comenta el PR y **falla el job con cualquier salida distinta de 0**:
+reportes como artifact, comenta el PR abierto de la rama y **falla el job con cualquier salida distinta de 0**:
 crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
-aparte, en `ci.yml`.
+aparte, en `ci.yml`, en cada PR.
 
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
 ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
