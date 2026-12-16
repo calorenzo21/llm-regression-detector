@@ -15,6 +15,7 @@ from ..domain.suite import JudgeScorer, Suite, Variant
 from ..exceptions import IncompleteRunError, InfrastructureError
 from ..reporting.html import render_gate_report
 from ..reporting.json_report import gate_document
+from ..reporting.markdown import render_gate_markdown
 from ..repositories.baseline_file import BASELINE_FILE, read_baseline
 from ..repositories.git import source_commit
 from ..repositories.reports import remove_reports, write_report
@@ -142,8 +143,12 @@ class SuiteGate:
 
 
 def _report_paths(out_dir: Path, suite: Suite) -> dict[str, Path]:
-    """Where a gate of `suite` writes its JSON and HTML reports."""
-    return {"json": out_dir / f"{suite.name}.json", "html": out_dir / f"{suite.name}.html"}
+    """Where a gate of `suite` writes its JSON, HTML and Markdown reports."""
+    return {
+        "json": out_dir / f"{suite.name}.json",
+        "html": out_dir / f"{suite.name}.html",
+        "markdown": out_dir / f"{suite.name}.md",
+    }
 
 
 def _keep_incomplete(
@@ -179,10 +184,11 @@ def _write_reports(
     baseline: RunRecord | None,
     result: GateResult,
 ) -> GateReports:
-    """The JSON report, always, and the HTML report when there is a Baseline to compare with."""
+    """The JSON and Markdown reports, always, and the HTML report when there is a Baseline to compare with."""
     paths = _report_paths(out_dir, suite)
     document = gate_document(candidate, baseline, result)
     json_path = write_report(paths["json"], json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_report(paths["markdown"], render_gate_markdown(candidate, baseline, result))
     html_path = None
     if baseline is not None and result.comparison is not None:
         emails = {case.id: case.email for case in suite.golden_dataset.cases}
