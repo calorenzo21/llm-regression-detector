@@ -212,10 +212,11 @@ Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
 
 ## CI/CD
 
-`.github/workflows/eval.yml`: en PRs que tocan `suites/` o `src/` corre
-`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, contra
+`.github/workflows/eval.yml` corre solo a mano (Actions → eval-regression-gate → Run workflow, o
+`gh workflow run eval.yml --ref <rama>`), porque en la CPU del runner una Run tarda ~15-25 min. Corre
+`gate email-triage --no-history` sobre la Variant declarada en `variant.yaml` de esa rama, contra
 `suites/email-triage/baseline.json` (commiteado, porque `results/` no viaja a CI). Sube los
-reportes como artifact, comenta el PR y **falla el job con cualquier salida distinta de 0**:
+reportes como artifact, comenta el PR abierto de la rama y **falla el job con cualquier salida distinta de 0**:
 crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
 aparte, en `ci.yml`.
 
