@@ -17,7 +17,7 @@ def render_gate_markdown(candidate: RunRecord, baseline: RunRecord | None, resul
     Without a comparable Baseline there is no Gate status: the report says why Promotion is required and shows the
     Candidate run's own figures.
     """
-    sections = [f"## Regression gate: {candidate.suite.name}"]
+    sections = [f"## Regression gate: {candidate.suite.name}", _what_ran(candidate, baseline)]
     comparison = result.comparison
     if comparison is not None:
         sections.append(_gate_status(comparison.decision.status, comparison.decision.signals))
@@ -43,12 +43,24 @@ def render_incomplete_markdown(candidate: RunRecord, case_count: int, cause: str
     quoted = "\n".join(f"> {line}" for line in cause.splitlines())
     return (
         f"## Regression gate: {candidate.suite.name}\n\n"
+        f"{_what_ran(candidate, None)}\n\n"
         "### No gate decision\n\n"
         f"A provider failure stopped the Run with {len(candidate.cases)} of {case_count} cases scored, "
         f"so there is no Gate status:\n\n{quoted}\n\n"
         "The JSON report keeps the scored cases as an Incomplete run, which Promotion refuses. "
         "Gate the Suite again once the provider answers.\n"
     )
+
+
+def _what_ran(candidate: RunRecord, baseline: RunRecord | None) -> str:
+    """The Variant the Candidate run evaluated, and the Baseline's Run it was compared with: its date, and its commit in
+    full, which GitHub links."""
+    variant = candidate.variant
+    line = f"Variant {variant.provider} `{variant.model}`, {variant.prompt_file} (fingerprint `{variant.fingerprint[:12]}`)"
+    if baseline is None:
+        return line + "."
+    commit = f", commit {baseline.source_commit}" if baseline.source_commit else ""
+    return f"{line}, against the Baseline of {baseline.created_at:%Y-%m-%d %H:%M} UTC{commit}."
 
 
 def _gate_status(status: GateStatus, signals: tuple[TriggeredSignal, ...]) -> str:

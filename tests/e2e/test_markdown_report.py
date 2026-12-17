@@ -154,3 +154,18 @@ def test_an_incomplete_run_leaves_a_markdown_report_with_no_gate_decision_and_wh
     stopped = _section("No gate decision")
     assert "7 of 8 cases" in stopped
     assert "did not answer within 0.05s" in stopped
+
+
+def test_the_markdown_report_names_the_variant_it_gated_and_the_baseline_it_compared_with(email_triage, ollama, gate):
+    email_triage.baseline()
+    classify(email_triage, ollama)
+
+    gate()
+
+    heading = _section("Regression gate")
+    assert "ollama" in heading
+    assert "variant-model" in heading
+    assert "prompts/classifier_v1.yaml" in heading
+    # The Baseline's Run, by its date and the commit it ran on
+    assert "2026-01-01" in heading
+    assert "baseline-commit" in heading
