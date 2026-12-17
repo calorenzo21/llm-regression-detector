@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 
 from regression_detector.cli import Runtime, app
 from regression_detector.cli.commands import UNEXPECTED_ERROR
-from regression_detector.config import MODEL_VARIABLES, RENAMED_VARIABLES, Settings, get_settings
+from regression_detector.config import DRIFT_VARIABLES, MODEL_VARIABLES, RENAMED_VARIABLES, Settings, get_settings
 from regression_detector.domain.models import CallStats, CaseOutcome, Category, DatasetCase, Difficulty, Vote
 from regression_detector.domain.records import RunRecord, SuiteRecord, VariantRecord
 from regression_detector.repositories.baseline_file import write_baseline
@@ -31,7 +31,7 @@ ANTHROPIC_API_KEY = "sk-ant-api03-test-key-never-printed"
 
 
 # No longer read: the CLI warns when it finds them
-NO_LONGER_READ = (*RENAMED_VARIABLES, *MODEL_VARIABLES)
+NO_LONGER_READ = (*RENAMED_VARIABLES, *MODEL_VARIABLES, *DRIFT_VARIABLES)
 
 
 def _reads_settings(variable: str) -> bool:

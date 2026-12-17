@@ -1,7 +1,7 @@
 import uuid
 
 from conftest import make_case
-from regression_detector.domain.metrics import accuracy, detect_drift, judge_mean
+from regression_detector.domain.metrics import accuracy, judge_mean
 from regression_detector.domain.models import Category, Difficulty
 
 RID = uuid.uuid4()
@@ -46,21 +46,3 @@ def test_the_judge_mean_averages_only_the_cases_the_judge_scored():
 
 def test_cases_the_judge_scored_none_of_have_no_judge_mean():
     assert judge_mean(CASES) is None
-
-
-def test_drift_needs_a_full_window():
-    assert detect_drift([0.9, 0.9], window=7, threshold=0.85) == (False, None)
-
-
-def test_drift_is_detected_when_the_moving_average_falls_below_the_threshold():
-    accs = [0.90, 0.88, 0.86, 0.84, 0.83, 0.82, 0.81]
-    detected, avg = detect_drift(accs, window=7, threshold=0.85)
-    assert detected
-    assert avg < 0.85
-
-
-def test_drift_looks_only_at_the_window():
-    accs = [0.10, 0.90, 0.90, 0.90, 0.90, 0.90, 0.90, 0.90]  # the 0.10 falls outside it
-    detected, avg = detect_drift(accs, window=7, threshold=0.85)
-    assert not detected
-    assert avg == 0.90

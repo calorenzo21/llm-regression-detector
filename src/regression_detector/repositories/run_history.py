@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from types import TracebackType
 from typing import Self
 
-from sqlalchemy import Float, Integer, cast, func, select, true
+from sqlalchemy import Float, Integer, cast, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, selectinload
 
@@ -74,8 +74,8 @@ class RunHistory:
             ).first()
             return _to_run(row) if row is not None else None
 
-    def summaries(self, limit: int, only_complete: bool = False) -> list[RunSummary]:
-        """The latest `limit` stored Runs without their cases, the oldest first; `only_complete` leaves out Incomplete runs.
+    def summaries(self, limit: int) -> list[RunSummary]:
+        """The latest `limit` stored Runs without their cases, the oldest first.
 
         Accuracy, the Judge mean and the mean latency are derived from the case
         results and their votes by the query, never stored, so they have one
@@ -103,7 +103,6 @@ class RunHistory:
             )
             .join(RunRow.case_results)
             .outerjoin(latency, latency.c.run_id == RunRow.id)
-            .where(RunRow.complete if only_complete else true())
             .group_by(RunRow.id, latency.c.avg_latency_ms)
             .order_by(RunRow.timestamp.desc())
             .limit(limit)

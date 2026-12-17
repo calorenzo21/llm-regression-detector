@@ -8,31 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.baseline_gate import GateResult, PromotionReason
-from ..domain.metrics import DriftConfig, detect_drift
 from ..domain.models import GateStatus
 from ..domain.promotion import PromotionRefusal
 from ..domain.promotion_drift import PromotionTrend
 from ..domain.records import RunRecord, SuiteRecord, VariantRecord
 from ..domain.suite import JudgeScorer
 from ..reporting.json_report import gate_document, promotion_trend_document
-
-
-@dataclass(frozen=True)
-class DriftCheck:
-    """Whether the moving average of the last `window` Runs fell below `threshold`."""
-
-    window: int
-    threshold: float
-    runs_available: int
-    # None until there are `window` Runs to average
-    moving_average: float | None
-    detected: bool
-
-    @classmethod
-    def of(cls, accuracies: list[float], config: DriftConfig) -> DriftCheck:
-        """`accuracies` in chronological order, the oldest first."""
-        detected, moving_average = detect_drift(accuracies, config.window, config.threshold)
-        return cls(config.window, config.threshold, len(accuracies), moving_average, detected)
 
 
 @dataclass(frozen=True)

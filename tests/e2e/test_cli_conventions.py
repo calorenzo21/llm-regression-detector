@@ -19,6 +19,7 @@ from .conftest import classify
         ["gate", "email-triage", "--format", "xml"],
         ["promote", "email-triage", "--run"],
         ["db"],
+        ["drift"],
     ],
 )
 def test_a_usage_error_exits_2(run_cli, args):
@@ -29,7 +30,7 @@ def test_a_usage_error_exits_2(run_cli, args):
 
 @pytest.mark.parametrize(
     "command",
-    [["history"], ["drift"], ["db", "upgrade"]],
+    [["history"], ["db", "upgrade"]],
 )
 def test_every_history_command_prints_only_json_under_format_json_even_when_verbose(run_cli, command):
     run_cli("db", "upgrade")

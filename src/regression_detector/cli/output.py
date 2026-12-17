@@ -22,7 +22,6 @@ from ..services import (
     CaseDiff,
     CaseOutcome,
     CaseProgress,
-    DriftCheck,
     Footprint,
     FootprintDelta,
     GateStatus,
@@ -62,8 +61,6 @@ class Output(Protocol):
         """Show what promote did with the Candidate run."""
 
     def history(self, runs: list[RunSummary]) -> None: ...
-
-    def drift(self, check: DriftCheck) -> None: ...
 
     def provider_drift(self, summary: ProviderDriftSummary) -> None:
         """Show what checking a Suite for Provider drift found, once it is done."""
@@ -149,17 +146,6 @@ class TextOutput:
                 "* Incomplete run: a provider failure stopped it, so its accuracy covers only the cases scored before."
             )
 
-    def drift(self, check: DriftCheck) -> None:
-        if check.moving_average is None:
-            self._console.print(f"Drift needs {check.window} stored Runs; Run history has {check.runs_available}.")
-        elif check.detected:
-            self._console.print(_drift_detected(check), style="bold yellow")
-        else:
-            self._console.print(
-                f"No drift: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
-                f"at or above the {check.threshold:.0%} threshold."
-            )
-
     def provider_drift(self, summary: ProviderDriftSummary) -> None:
         self.suite_gate(summary.gate)
 
@@ -215,9 +201,6 @@ class JsonOutput:
     def history(self, runs: list[RunSummary]) -> None:
         _emit({"runs": [run.model_dump(mode="json") for run in runs]})
 
-    def drift(self, check: DriftCheck) -> None:
-        _emit(dataclasses.asdict(check))
-
     def provider_drift(self, summary: ProviderDriftSummary) -> None:
         _emit({**summary.gate.document(), "alert": dataclasses.asdict(summary.alert) if summary.alert else None})
 
@@ -234,13 +217,6 @@ class JsonOutput:
 
 def _emit(document: dict[str, Any]) -> None:
     typer.echo(json.dumps(document, indent=2))
-
-
-def _drift_detected(check: DriftCheck) -> str:
-    return (
-        f"Drift detected: the moving average of the last {check.window} Runs is {check.moving_average:.2%}, "
-        f"below the {check.threshold:.0%} threshold."
-    )
 
 
 def _table(headers: Sequence[str], right_aligned: int = 0) -> Table:

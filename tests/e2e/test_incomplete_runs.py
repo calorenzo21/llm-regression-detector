@@ -97,22 +97,6 @@ def test_history_marks_an_incomplete_run(stalled, gate, run_cli):
     assert listed["complete"] is False
 
 
-def test_drift_leaves_out_incomplete_runs(email_triage, ollama, gate, run_cli, monkeypatch):
-    monkeypatch.setenv("DRIFT_WINDOW", "1")
-    classify(email_triage, ollama)
-    gate()
-    # Every case scored before the stop is wrong: counted, the Run would make the moving average drift
-    monkeypatch.setenv("LLM__TIMEOUT_SECONDS", "0.05")
-    classify(email_triage, ollama, as_category="general")
-    ollama.stalls(email_triage.cases[0].email, seconds=1, times=100)
-    gate()
-
-    result = run_cli("drift")
-
-    assert result.exit_code == 0
-    assert "the moving average of the last 1 Runs is 100.00%" in result.stdout
-
-
 def test_promote_refuses_an_incomplete_run_and_leaves_the_baseline_alone(stalled, gate, run_cli):
     baseline = stalled.baseline_file.read_text()
     gate()

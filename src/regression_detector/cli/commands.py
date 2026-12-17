@@ -2,8 +2,7 @@
 
 Exit codes: gate exits with a GateExit, promote with a PromoteExit, and drift
 provider and drift promotion with a DriftExit; all of them exit 2 on a usage
-error and 4 on any other error. drift without a command exits 1 when it finds
-drift. The other
+error and 4 on any other error. The other
 commands exit 1 on an error the project raises, and Typer exits 2 on a usage
 error.
 """
@@ -25,7 +24,7 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from .. import services
-from ..composition import make_drift_config, make_promotion_drift, make_provider_drift, make_run_history, make_suite_gate
+from ..composition import make_promotion_drift, make_provider_drift, make_run_history, make_suite_gate
 from ..config import Settings, get_settings, variables_no_longer_read
 from ..exceptions import ConfigurationError, RegressionDetectorError, RunHistoryNotMigratedError, UsageError
 from ..services import (
@@ -106,7 +105,7 @@ app = typer.Typer(
 )
 db_app = typer.Typer(help="Maintain Run history's database.", no_args_is_help=True)
 app.add_typer(db_app, name="db")
-drift_app = typer.Typer()
+drift_app = typer.Typer(help="Check a Suite for drift: Provider drift and Promotion drift.", no_args_is_help=True)
 app.add_typer(drift_app, name="drift")
 
 VerboseOption = Annotated[bool, typer.Option("--verbose", help="Log diagnostics to stderr, such as each case's result.")]
@@ -212,24 +211,6 @@ def history(
     with _invocation(ctx, output_format, verbose) as cli, make_run_history(cli.settings, db) as run_history:
         runs = services.list_runs(run_history, limit=limit)
         cli.output.history(runs)
-
-
-@drift_app.callback(invoke_without_command=True)
-def drift(
-    ctx: typer.Context,
-    db: DbOption = None,
-    output_format: FormatOption = OutputFormat.TEXT,
-    verbose: VerboseOption = False,
-) -> None:
-    """Check for drift. Without a command, check whether the moving average of the latest Runs' accuracy fell below its
-    threshold, and exit 1 when it did."""
-    if ctx.invoked_subcommand is not None:
-        return
-    with _invocation(ctx, output_format, verbose) as cli, make_run_history(cli.settings, db) as run_history:
-        check = services.check_drift(run_history, make_drift_config(cli.settings))
-        cli.output.drift(check)
-        if check.detected:
-            raise typer.Exit(EXIT_ERROR)
 
 
 @drift_app.command("provider")

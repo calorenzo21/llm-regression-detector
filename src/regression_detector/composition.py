@@ -14,7 +14,6 @@ import httpx2
 from .clients.llm import AnthropicClient, LLMClient, OllamaClient, RetryPolicy, Sleep
 from .clients.notifiers import ConsoleNotifier, Notifier, SlackNotifier
 from .config import Settings
-from .domain.metrics import DriftConfig
 from .domain.suite import JudgeScorer, Provider, Variant
 from .exceptions import ConfigurationError
 from .repositories.run_history import RunHistory
@@ -152,7 +151,3 @@ def make_promotion_drift(
 def make_run_history(settings: Settings, sqlite_path: str | None = None) -> RunHistory:
     """Run history at the configured URL, or in the SQLite file at `sqlite_path`. It closes its connections on exit."""
     return RunHistory(f"sqlite:///{sqlite_path}" if sqlite_path is not None else settings.db.url)
-
-
-def make_drift_config(settings: Settings) -> DriftConfig:
-    return DriftConfig(window=settings.drift_window, threshold=settings.drift_threshold)
