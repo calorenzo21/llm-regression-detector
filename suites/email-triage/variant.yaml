@@ -11,9 +11,7 @@ prompt: prompts/classifier_v1.yaml
 # ollama, or anthropic, which needs LLM__ANTHROPIC_API_KEY and takes no parameters
 provider: ollama
 model: qwen2.5:7b
-parameters:
-  # Deterministic answers, so a delta between Runs is signal rather than sampling noise
-  temperature: 0
+# No parameters: the Ollama adapter calls the model at temperature 0 by default
 
 # What the provider charges, in USD per million tokens, for the Estimated cost.
 # Ollama runs locally and charges nothing per token.
