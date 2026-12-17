@@ -177,6 +177,20 @@ jobs:
           [ -n "$failure" ] && outcome="**${failure%%:*}**:${failure#*:}"
           echo "failure=$failure" >> "$GITHUB_OUTPUT"
 
+          # A PR that changes the Baseline file promotes, so the comment also
+          # shows the trend of the Suite's Baselines, the new one included:
+          # drift promotion reads them from the checkout's whole history.
+          # Drift never blocks, so a trend that can't be read leaves a note.
+          trend=""
+          trend_failed=""
+          if [ "$EVALUATE" = "true" ] && ! git diff --quiet "$BASE...HEAD" -- "suites/$SUITE/baseline.json"; then
+            if uv run regression-detector drift promotion "$SUITE"; then
+              trend="reports/$SUITE.promotion-drift.md"
+            else
+              trend_failed="true"
+            fi
+          fi
+
           report="reports/$SUITE.md"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           # The hidden marker finds this PR's comment again on the next run
@@ -192,6 +206,15 @@ jobs:
                 unchanged) echo "No evaluation needed: no Suite, prompt or LLM code changed since \`$BASE\`." ;;
                 *) echo "No report: the gate stopped before it could write one." ;;
               esac
+            fi
+            if [ -n "$trend" ]; then
+              echo
+              cat "$trend"
+            elif [ -n "$trend_failed" ]; then
+              echo
+              echo "## Promotion drift: $SUITE"
+              echo
+              echo "The trend of the Baselines could not be read. The job log says why."
             fi
             echo
             echo "---"

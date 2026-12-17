@@ -1,11 +1,18 @@
-# Nightly Provider drift: for every Suite, `drift provider` runs the Variant
-# its baseline.json records again, on main, and gates that Run against the
-# Baseline. Nothing in the repo changed, so a Gate status other than ok means
-# the provider changed what it serves under the same model name.
+# Nightly drift on main, for every Suite:
 #
-# On drift the command alerts Slack itself (the SLACK_WEBHOOK_URL secret), and
-# this workflow opens an issue labelled `drift`, or comments on the one already
-# open. Drift never blocks: the command exits 0 whatever the Gate status, so
+# - Provider drift: `drift provider` runs the Variant its baseline.json
+#   records again, and gates that Run against the Baseline. Nothing in the
+#   repo changed, so a Gate status other than ok means the provider changed
+#   what it serves under the same model name.
+# - Promotion drift: `drift promotion` reads the Suite's Baselines from the
+#   git history of its baseline.json, and flags a fall in their accuracy past
+#   the threshold across the window that promotion_drift in suite.yaml
+#   declares, though each Promotion passed the gate. It needs the whole
+#   history, so the checkout fetches all of it.
+#
+# On drift each command alerts Slack itself (the SLACK_WEBHOOK_URL secret),
+# and this workflow opens an issue labelled `drift`, or comments on the one
+# already open. Drift never blocks: the commands exit 0 whatever they find, so
 # the job fails only when a check couldn't finish (2 usage error, 4
 # infrastructure error, or an alert Slack didn't take).
 #
@@ -35,8 +42,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  provider-drift:
-    # Provider drift is measured on main's Baselines; a dispatch on another branch does nothing
+  drift:
+    # Drift is measured on main's Baselines; a dispatch on another branch does nothing
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # One Suite takes up to ~35 min with Ollama's setup; raise it with each Suite added
@@ -62,6 +69,10 @@ jobs:
       UV_FROZEN: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history: drift promotion reads each Suite's Baselines
+          # from it, and refuses a shallow clone, whose history is cut short
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
 
@@ -122,11 +133,37 @@ jobs:
             suite=$(basename "$(dirname "$suite_file")")
             echo "::group::Provider drift in $suite"
             status=0
-            uv run regression-detector drift provider "$suite" --no-history --verbose --format json > "drift/$suite.json" || status=$?
+            uv run regression-detector drift provider "$suite" --no-history --verbose --format json > "drift/provider-$suite.json" || status=$?
             echo "::endgroup::"
             if [ "$status" -ne 0 ]; then
               echo "::error::drift provider $suite exited $status"
               failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Check every Suite for Promotion drift
+        # Even when Provider drift couldn't finish: this check reads only git
+        if: ${{ !cancelled() }}
+        run: |
+          # Seconds per Suite: no LLM call, only the history of baseline.json.
+          # A Suite whose check fails doesn't stop the next one; the step
+          # fails at the end. stdout is the JSON the issue step reads, and each
+          # trend's Markdown report goes to the step summary.
+          mkdir -p drift
+          failed=0
+          for suite_file in suites/*/suite.yaml; do
+            suite=$(basename "$(dirname "$suite_file")")
+            echo "::group::Promotion drift in $suite"
+            status=0
+            uv run regression-detector drift promotion "$suite" --format json > "drift/promotion-$suite.json" || status=$?
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::drift promotion $suite exited $status"
+              failed=1
+            fi
+            if [ -s "reports/$suite.promotion-drift.md" ]; then
+              cat "reports/$suite.promotion-drift.md" >> "$GITHUB_STEP_SUMMARY"
             fi
           done
           exit "$failed"
@@ -149,7 +186,8 @@ jobs:
             const { owner, repo } = context.repo;
             const label = 'drift';
 
-            // The alert of each Suite that drifted. A check that failed before reporting left its file empty.
+            // The alert of each check that found drift, Provider or Promotion. A check that failed before reporting
+            // left its file empty.
             const alerts = [];
             for (const file of fs.existsSync('drift') ? fs.readdirSync('drift') : []) {
               let report;
@@ -162,7 +200,7 @@ jobs:
               return;
             }
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            const body = `${alerts.join('\n\n')}\n\nFound by [the nightly drift run](${run}). Its HTML and JSON reports are in the run's artifacts.`;
+            const body = `${alerts.join('\n\n')}\n\nFound by [the nightly drift run](${run}). Its HTML, JSON and Markdown reports are in the run's artifacts.`;
 
             try {
               await github.rest.issues.getLabel({ owner, repo, name: label });
