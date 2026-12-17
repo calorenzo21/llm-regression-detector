@@ -15,15 +15,13 @@ from .models import Message
 def verdict_messages(rubric: str, email: str, reference_summary: str, predicted_summary: str) -> list[Message]:
     """The conversation that asks the Judge for a JudgeVerdict on `predicted_summary`, graded by `rubric`.
 
-    The labels are in Spanish, like the rubric that names them and the Golden
-    dataset it grades: they are translated with the Suite.
+    A Suite's rubric names the labels, so renaming one means changing the
+    rubric too.
     """
     return [
         Message(role="system", content=rubric),
         Message(
             role="user",
-            content=(
-                f"EMAIL:\n{email}\n\nRESUMEN DE REFERENCIA:\n{reference_summary}\n\nRESUMEN A EVALUAR:\n{predicted_summary}"
-            ),
+            content=f"EMAIL:\n{email}\n\nREFERENCE SUMMARY:\n{reference_summary}\n\nSUMMARY TO GRADE:\n{predicted_summary}",
         ),
     ]
