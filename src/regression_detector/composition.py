@@ -18,7 +18,7 @@ from .domain.metrics import DriftConfig
 from .domain.suite import JudgeScorer, Provider, Variant
 from .exceptions import ConfigurationError
 from .repositories.run_history import RunHistory
-from .services import SuiteGate
+from .services import ProviderDrift, SuiteGate
 
 
 def make_retry_policy(settings: Settings, sleep: Sleep = asyncio.sleep) -> RetryPolicy:
@@ -125,6 +125,19 @@ def make_notifier(
     if settings.slack.webhook_url is None:
         return ConsoleNotifier(show_alert)
     return SlackNotifier(settings.slack.webhook_url.get_secret_value(), transport=transport)
+
+
+def make_provider_drift(
+    settings: Settings,
+    show_alert: Callable[[str], None],
+    transport: httpx2.AsyncBaseTransport | None = None,
+    sleep: Sleep = asyncio.sleep,
+) -> ProviderDrift:
+    """A check for Provider drift: the Suite gate, and the notifier its alerts go through."""
+    return ProviderDrift(
+        make_suite_gate(settings, transport=transport, sleep=sleep),
+        notifier_for=lambda: make_notifier(settings, show_alert, transport=transport),
+    )
 
 
 def make_run_history(settings: Settings, sqlite_path: str | None = None) -> RunHistory:

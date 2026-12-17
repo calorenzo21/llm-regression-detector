@@ -1,9 +1,10 @@
 """The commands. Each one calls one use case and maps its summary to output and an exit code.
 
-Exit codes: gate exits with a GateExit and promote with a PromoteExit; both
-exit 2 on a usage error and 4 on any other error. drift exits 1 when it finds
-drift. The other commands exit 1 on an error the project raises, and Typer
-exits 2 on a usage error.
+Exit codes: gate exits with a GateExit, promote with a PromoteExit and drift
+provider with a ProviderDriftExit; all three exit 2 on a usage error and 4 on
+any other error. drift without a command exits 1 when it finds drift. The other
+commands exit 1 on an error the project raises, and Typer exits 2 on a usage
+error.
 """
 
 import asyncio
@@ -23,10 +24,10 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from .. import services
-from ..composition import make_drift_config, make_run_history, make_suite_gate
+from ..composition import make_drift_config, make_provider_drift, make_run_history, make_suite_gate
 from ..config import Settings, get_settings, variables_no_longer_read
 from ..exceptions import ConfigurationError, RegressionDetectorError, RunHistoryNotMigratedError, UsageError
-from ..services import GateStatus, SuiteGateRequest, SuiteGateSummary
+from ..services import GateStatus, ProviderDriftRequest, ProviderDriftSummary, SuiteGateRequest, SuiteGateSummary
 from .output import Output, OutputFormat, make_output
 
 EXIT_ERROR = 1
@@ -60,6 +61,17 @@ class PromoteExit(IntEnum):
     INFRASTRUCTURE_ERROR = GateExit.INFRASTRUCTURE_ERROR
 
 
+class ProviderDriftExit(IntEnum):
+    """What drift provider's exit code tells CI. Drift never blocks, so whatever the Gate status it exits 0."""
+
+    # The Run was gated against the Baseline, and any alert delivered
+    CHECKED = 0
+    # Bad arguments, settings or Suite files
+    USAGE_ERROR = GateExit.USAGE_ERROR
+    # An external system failed, so there is no Gate status or its alert wasn't delivered, or the command crashed
+    INFRASTRUCTURE_ERROR = GateExit.INFRASTRUCTURE_ERROR
+
+
 logger = logging.getLogger(__name__)
 # What the log says before the traceback of an exception no code expected
 UNEXPECTED_ERROR = "Unexpected error, so nothing was decided"
@@ -84,6 +96,8 @@ app = typer.Typer(
 )
 db_app = typer.Typer(help="Maintain Run history's database.", no_args_is_help=True)
 app.add_typer(db_app, name="db")
+drift_app = typer.Typer()
+app.add_typer(drift_app, name="drift")
 
 VerboseOption = Annotated[bool, typer.Option("--verbose", help="Log diagnostics to stderr, such as each case's result.")]
 DbOption = Annotated[str | None, typer.Option(help="Path of a SQLite file for Run history. (default: $DB__URL)")]
@@ -147,7 +161,8 @@ def _gate_exit(summary: SuiteGateSummary) -> GateExit:
 
 
 def _exit_for_error(error: RegressionDetectorError) -> int:
-    """For gate and promote: a usage error is the caller's to fix; any other error stopped the command before it could decide."""
+    """For gate, promote and drift provider: a usage error is the caller's to fix; any other error stopped the command
+    before it could decide."""
     return GateExit.USAGE_ERROR if isinstance(error, UsageError) else GateExit.INFRASTRUCTURE_ERROR
 
 
@@ -189,19 +204,61 @@ def history(
         cli.output.history(runs)
 
 
-@app.command()
+@drift_app.callback(invoke_without_command=True)
 def drift(
     ctx: typer.Context,
     db: DbOption = None,
     output_format: FormatOption = OutputFormat.TEXT,
     verbose: VerboseOption = False,
 ) -> None:
-    """Check whether the moving average of the latest Runs' accuracy fell below its threshold."""
+    """Check for drift. Without a command, check whether the moving average of the latest Runs' accuracy fell below its
+    threshold, and exit 1 when it did."""
+    if ctx.invoked_subcommand is not None:
+        return
     with _invocation(ctx, output_format, verbose) as cli, make_run_history(cli.settings, db) as run_history:
         check = services.check_drift(run_history, make_drift_config(cli.settings))
         cli.output.drift(check)
         if check.detected:
             raise typer.Exit(EXIT_ERROR)
+
+
+@drift_app.command("provider")
+def drift_provider(
+    ctx: typer.Context,
+    suite: Annotated[str, typer.Argument(help="The Suite to check: a directory under suites/.")],
+    no_history: Annotated[bool, typer.Option("--no-history", help="Leave the Run out of Run history.")] = False,
+    db: DbOption = None,
+    output_format: FormatOption = OutputFormat.TEXT,
+    verbose: VerboseOption = False,
+) -> None:
+    """Run the Baseline's Variant again, gate it against the Baseline, record the Run, and alert unless it is ok.
+
+    The Variant is the one baseline.json records, not variant.yaml's. The
+    alert goes to Slack when SLACK__WEBHOOK_URL is set, and to the console
+    otherwise. Drift never blocks: exits 0 whatever the Gate status, 2 on a
+    usage error, and 4 on an infrastructure error or an alert Slack didn't take.
+    """
+    with _invocation(
+        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=ProviderDriftExit.INFRASTRUCTURE_ERROR
+    ) as cli:
+        request = ProviderDriftRequest(suite=suite)
+        observer = cli.output.suite_gate_observer()
+        provider_drift = make_provider_drift(
+            cli.settings, cli.output.alert, transport=cli.runtime.transport, sleep=cli.runtime.sleep
+        )
+
+        async def check() -> ProviderDriftSummary:
+            if no_history:
+                return await provider_drift.run(request, None, observer)
+            with make_run_history(cli.settings, db) as run_history:
+                return await provider_drift.run(request, run_history, observer)
+
+        summary = asyncio.run(check())
+        cli.output.provider_drift(summary)
+        if summary.alert is not None and summary.alert.error is not None:
+            logger.error("The Provider drift alert was not delivered: %s.", summary.alert.error)
+            raise typer.Exit(ProviderDriftExit.INFRASTRUCTURE_ERROR)
+        raise typer.Exit(ProviderDriftExit.CHECKED)
 
 
 @db_app.command("upgrade")

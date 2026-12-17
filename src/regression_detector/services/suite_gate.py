@@ -8,18 +8,18 @@ from pathlib import Path
 from typing import Protocol
 
 from ..clients.llm import LLMClient
-from ..domain.baseline_gate import GateResult, gate_against_baseline
+from ..domain.baseline_gate import GateResult, OutdatedBaseline, gate_against_baseline
 from ..domain.models import Run
 from ..domain.records import RunRecord, SuiteRecord, VariantRecord
 from ..domain.suite import JudgeScorer, Suite, Variant
-from ..exceptions import IncompleteRunError, InfrastructureError
+from ..exceptions import IncompleteRunError, InfrastructureError, UsageError
 from ..reporting.html import render_gate_report
 from ..reporting.json_report import gate_document
 from ..repositories.baseline_file import BASELINE_FILE, read_baseline
 from ..repositories.git import source_commit
 from ..repositories.reports import remove_reports, write_report
 from ..repositories.run_history import RunHistory
-from ..repositories.suite_files import VARIANT_FILE, load_suite, load_variant, suite_directory
+from ..repositories.suite_files import VARIANT_FILE, load_recorded_variant, load_suite, load_variant, suite_directory
 from .evaluation import Evaluation, Judge, evaluate_variant
 from .summaries import CaseProgress, GateReports, SuiteEvaluationStart, SuiteGateSummary
 
@@ -40,6 +40,8 @@ class SuiteGateRequest:
     variant: Path | None = None
     # Where the HTML and JSON reports go
     out_dir: Path = Path("reports")
+    # Evaluate the Variant the Baseline records instead of a variant.yaml's, as a check for Provider drift does
+    baseline_variant: bool = False
 
 
 class SuiteGate:
@@ -71,8 +73,11 @@ class SuiteGate:
         """
         directory = suite_directory(request.suite)
         suite = load_suite(directory)
-        variant = load_variant(request.variant or directory / VARIANT_FILE)
         stored_baseline = read_baseline(directory / BASELINE_FILE)
+        if request.baseline_variant:
+            variant = _baseline_variant(directory, suite, stored_baseline)
+        else:
+            variant = load_variant(request.variant or directory / VARIANT_FILE)
         if history is not None:
             history.check_migrated()
         # A gate that stops before it decides must leave no report of an earlier one, which would claim its Gate status
@@ -139,6 +144,26 @@ class SuiteGate:
             }
         )
         return Evaluation(run=run, stopped_by=evaluation.stopped_by)
+
+
+def _baseline_variant(directory: Path, suite: Suite, baseline: RunRecord | OutdatedBaseline | None) -> Variant:
+    """The Variant `baseline` records, to run again as it ran. Raises UsageError when there is none to run, or a Run of
+    it could not be compared with the Baseline."""
+    path = directory / BASELINE_FILE
+    if baseline is None:
+        raise UsageError(
+            f"Suite {suite.name} has no Baseline ({path}), so there is no Variant to run again: promote a Run first."
+        )
+    if isinstance(baseline, OutdatedBaseline):
+        raise UsageError(
+            f"{path} has a schema this version of the gate doesn't read, so its Variant can't be run again: promote a Run first."
+        )
+    if baseline.suite.version != suite.version:
+        raise UsageError(
+            f"The Baseline is not comparable: the Suite version changed since the Baseline ({baseline.suite.version[:12]} → "
+            f"{suite.version[:12]}), so its Golden dataset or Scorers differ. Promote a Run of the current Suite first."
+        )
+    return load_recorded_variant(directory, baseline.variant)
 
 
 def _report_paths(out_dir: Path, suite: Suite) -> dict[str, Path]:

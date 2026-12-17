@@ -28,6 +28,7 @@ from ..services import (
     PromotionReason,
     PromotionRefusal,
     PromotionSummary,
+    ProviderDriftSummary,
     RunDiff,
     RunRecord,
     RunSummary,
@@ -61,6 +62,12 @@ class Output(Protocol):
     def history(self, runs: list[RunSummary]) -> None: ...
 
     def drift(self, check: DriftCheck) -> None: ...
+
+    def provider_drift(self, summary: ProviderDriftSummary) -> None:
+        """Show what checking a Suite for Provider drift found, once it is done."""
+
+    def alert(self, text: str) -> None:
+        """Show an alert that has no Slack webhook to go to."""
 
     def upgraded(self, revision: str) -> None: ...
 
@@ -147,6 +154,13 @@ class TextOutput:
                 f"at or above the {check.threshold:.0%} threshold."
             )
 
+    def provider_drift(self, summary: ProviderDriftSummary) -> None:
+        self.suite_gate(summary.gate)
+
+    def alert(self, text: str) -> None:
+        self._console.print(text, style="bold yellow")
+        self._console.print()
+
     def upgraded(self, revision: str) -> None:
         self._console.print(f"Run history is at the latest migration, {revision}.")
 
@@ -175,6 +189,13 @@ class JsonOutput:
 
     def drift(self, check: DriftCheck) -> None:
         _emit(dataclasses.asdict(check))
+
+    def provider_drift(self, summary: ProviderDriftSummary) -> None:
+        _emit({**summary.gate.document(), "alert": dataclasses.asdict(summary.alert) if summary.alert else None})
+
+    def alert(self, text: str) -> None:
+        # stdout holds only the JSON
+        logger.warning("%s", text)
 
     def upgraded(self, revision: str) -> None:
         _emit({"revision": revision})

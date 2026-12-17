@@ -37,20 +37,22 @@ uv run regression-detector promote email-triage --run reports/email-triage.json 
 uv run regression-detector history                             # runs guardados
 ```
 
-Comandos: `gate` (gate de CI) · `promote` · `history` · `drift` · `db upgrade`.
+Comandos: `gate` (gate de CI) · `promote` · `history` · `drift provider` (Provider drift) · `drift` · `db upgrade`.
 Todos aceptan `--format json`, que deja en stdout solo el JSON del resultado, y `--verbose`,
 que sube el nivel del log de diagnóstico, siempre en stderr.
 
 El historial de runs vive en SQLite por defecto (`results/eval.db`); con
 `DB__URL=postgresql+psycopg://usuario:clave@host:5432/base` pasa a Postgres sin tocar
-código. `gate`, `history` y `drift` se niegan a usar una base sin
-migrar y nombran `db upgrade` (`gate --no-history` no la toca). Los tests de Postgres levantan un contenedor con
+código. `gate`, `drift provider`, `history` y `drift` se niegan a usar una base sin
+migrar y nombran `db upgrade` (con `--no-history`, `gate` y `drift provider` no la tocan). Los tests de Postgres levantan un contenedor con
 testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
 exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
 Códigos de salida de `gate`: `0` ok/warning · `1` crítico (bloquea merge) · `2` error de uso · `3` Promotion
 requerida · `4` error de infraestructura, como un proveedor que sigue fallando tras los reintentos (sin decisión
 del gate). `promote`: `0` promovido · `1` rechazado (Run incompleto, crítico, de otra versión de la Suite o de otra
-Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado.
+Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado. `drift provider`: `0` con
+cualquier Gate status, porque el drift nunca bloquea · `2` error de uso (sin Baseline comparable, o con el prompt
+cambiado desde él) · `4` error de infraestructura, Incomplete run incluido, o una alerta que Slack no aceptó.
 
 ## Cómo cambiar el Baseline (Promotion)
 
@@ -266,6 +268,13 @@ del runner; se lanza sobre una rama con `gh workflow run eval-regression-gate --
 reportes como artifact, comenta el PR abierto de la rama y **falla el job con cualquier salida distinta de 0**:
 crítico, Promotion requerida o error de infraestructura. Lint, tests y el build de la imagen Docker corren
 aparte, en `ci.yml`, en cada PR.
+
+`.github/workflows/nightly-drift.yml`: cada noche, y a demanda con `gh workflow run nightly-drift --ref main`,
+corre `drift provider --no-history` sobre main para cada Suite de `suites/`. Ese comando vuelve a correr la Variant
+que registra el `baseline.json` y la gatea contra él: nada cambió en el repo, así que un Gate status distinto de ok
+es **Provider drift**, el proveedor cambiando el modelo detrás del mismo nombre. Con drift, el comando avisa a Slack
+(el secret `SLACK_WEBHOOK_URL`; sin él, la alerta queda en el log) y el workflow abre un issue con el label `drift`,
+o comenta en el que ya esté abierto. El job solo falla si un check no pudo terminar.
 
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
 ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
