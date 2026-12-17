@@ -1,5 +1,4 @@
-"""Measures over a Run's case results: accuracy per category or difficulty, the Judge mean, the Footprint, and drift
-across Runs.
+"""Measures over a Run's case results: accuracy per category or difficulty, the Judge mean and the Footprint.
 
 Pure calculation, with no I/O and no LLM.
 
@@ -9,7 +8,6 @@ reports all import it from here, so there is one formula to maintain.
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 from .models import CaseOutcome, Category, CategoryScore, Difficulty, Footprint, Price
 
@@ -78,29 +76,3 @@ def _percentile(values: Sequence[float], percent: float) -> float:
     below = math.floor(rank)
     above = min(below + 1, len(ordered) - 1)
     return ordered[below] + (ordered[above] - ordered[below]) * (rank - below)
-
-
-@dataclass(frozen=True)
-class DriftConfig:
-    window: int
-    threshold: float
-
-
-def detect_drift(
-    accuracies: list[float],
-    window: int,
-    threshold: float,
-) -> tuple[bool, float | None]:
-    """Whether the moving average of the last `window` Runs' accuracy falls below `threshold`.
-
-    It catches a gradual decline that no single gate sees: each Candidate run
-    stays close enough to its Baseline to pass, but the trend goes down.
-    `accuracies` is in chronological order, the oldest first.
-
-    Returns (detected, moving_average); the average is None until there are
-    `window` Runs.
-    """
-    if len(accuracies) < window:
-        return False, None
-    moving_avg = sum(accuracies[-window:]) / window
-    return moving_avg < threshold, moving_avg

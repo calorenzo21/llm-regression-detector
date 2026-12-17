@@ -1,9 +1,11 @@
-"""The JSON report of a Suite's gate: the full typed outcome, for scripts and for Promotion."""
+"""The JSON documents of a Suite's gate, the full typed outcome for scripts and for Promotion, and of the trend of its
+Baselines."""
 
 from typing import Any
 
 from ..domain.baseline_gate import BaselineComparison, GateResult
 from ..domain.models import CaseDiff, CaseOutcome
+from ..domain.promotion_drift import PromotionTrend
 from ..domain.records import GatedRun, RunRecord
 
 
@@ -82,4 +84,25 @@ def _invalid_votes(case: CaseOutcome) -> dict[str, Any]:
         "case_id": case.case_id,
         "expected": case.expected_category,
         "votes": [vote.category for vote in case.votes],
+    }
+
+
+def promotion_trend_document(trend: PromotionTrend) -> dict[str, Any]:
+    """The trend of a Suite's Baselines: the policy it was measured against, each Baseline the oldest first with the
+    commit that promoted it, why the trend starts where it does, and how far accuracy fell across it."""
+    return {
+        "window": trend.policy.window,
+        "threshold": trend.policy.threshold,
+        "baselines": [
+            {
+                "commit": promoted.commit,
+                "committed_at": promoted.committed_at.isoformat(),
+                **promoted.baseline.model_dump(mode="json", include={"run_id", "created_at", "variant", "accuracy"}),
+            }
+            for promoted in trend.baselines
+        ],
+        "start": trend.start,
+        # In points; None with fewer than two Baselines, negative when accuracy rose
+        "fall": trend.fall,
+        "detected": trend.detected,
     }

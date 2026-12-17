@@ -24,6 +24,8 @@ RENAMED_VARIABLES = {
 }
 # Variables that named a model, which a Suite's files declare now: the Variant's in variant.yaml, the Judge's in suite.yaml
 MODEL_VARIABLES = ("OLLAMA_MODEL", "LLM__MODEL", "JUDGE_MODEL", "JUDGE__MODEL")
+# Variables of the moving-average drift over Run history, which Promotion drift replaced: suite.yaml declares its policy
+DRIFT_VARIABLES = ("DRIFT_WINDOW", "DRIFT_THRESHOLD")
 
 
 def _drop_empty(data: Any) -> Any:
@@ -126,10 +128,6 @@ class Settings(BaseSettings):
     db: DBSettings = Field(default_factory=DBSettings)
     slack: SlackSettings = Field(default_factory=SlackSettings)
 
-    # Flat names kept from before the groups existed
-    drift_window: int = Field(default=7, ge=1)
-    drift_threshold: float = Field(default=0.85, ge=0, le=1)
-
     @model_validator(mode="before")
     @classmethod
     def _empty_means_default(cls, data: Any) -> Any:
@@ -146,11 +144,19 @@ def variables_no_longer_read() -> dict[str, str]:
     """Each variable no longer read that is still set in the environment or .env, mapped to what replaced it.
 
     Settings ignores them, so an upgraded .env would otherwise fall back to the
-    defaults, or lose a model it named, without a word.
+    defaults, or lose a model or a drift setting it named, without a word.
     """
     values = {**dotenv_values(ENV_FILE), **os.environ}
     present = {name.upper() for name, value in values.items() if value}
-    replaced = {old: f"set {new} instead" for old, new in RENAMED_VARIABLES.items()} | dict.fromkeys(
-        MODEL_VARIABLES, "a Suite declares its Variant's model in variant.yaml, and its Judge's provider and model in suite.yaml"
+    replaced = (
+        {old: f"set {new} instead" for old, new in RENAMED_VARIABLES.items()}
+        | dict.fromkeys(
+            MODEL_VARIABLES,
+            "a Suite declares its Variant's model in variant.yaml, and its Judge's provider and model in suite.yaml",
+        )
+        | dict.fromkeys(
+            DRIFT_VARIABLES,
+            "a Suite declares the window and the threshold of its Promotion drift in suite.yaml, under promotion_drift",
+        )
     )
     return {name: replacement for name, replacement in replaced.items() if name in present}

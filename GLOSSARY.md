@@ -9,7 +9,7 @@ A feature under test, packaged as its **Golden dataset**, its **Scorers**, how m
 _Avoid_: test suite, benchmark, eval set
 
 **Suite version**:
-The identity of a **Suite**'s **Golden dataset** and **Scorers**, its **Judge**'s rubric, provider and model included. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold or the repeats does not change it.
+The identity of a **Suite**'s **Golden dataset** and **Scorers**, its **Judge**'s rubric, provider and model included. A **Baseline** is comparable only with **Candidate runs** of the same Suite version; changing a threshold, the repeats or how **Promotion drift** is measured does not change it.
 
 **Golden dataset**:
 The labeled cases a **Suite** scores every **Run** against.
@@ -119,7 +119,7 @@ _Avoid_: cost, spend
 ## Drift
 
 **Promotion drift**:
-A sustained decline across successive **Baselines**, each **Promotion** small enough to pass the gate.
+A sustained decline across successive **Baselines**, each **Promotion** small enough to pass the gate. It is measured on the latest Baselines of one **Suite version**, as the fall in their accuracy from the oldest to the newest.
 
 **Provider drift**:
 A change in the results of an unchanged **Variant**, caused by the provider altering the model behind the same name.

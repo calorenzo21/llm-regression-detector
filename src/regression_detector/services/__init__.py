@@ -9,15 +9,16 @@ from ..domain.gate import GateDecision, Signal, TriggeredSignal
 from ..domain.models import CaseDiff, CaseOutcome, CategoryDelta, Footprint, FootprintDelta, GateStatus, RunDiff, RunSummary
 from ..domain.promotion import PromotionRefusal
 from ..domain.records import RunRecord
-from .history import check_drift, list_runs, upgrade_run_history
+from .history import list_runs, upgrade_run_history
 from .promotion import promote
+from .promotion_drift import PromotionDrift, PromotionDriftRequest
 from .provider_drift import ProviderDrift, ProviderDriftRequest
 from .suite_gate import SuiteGate, SuiteGateObserver, SuiteGateRequest
 from .summaries import (
     Alert,
     CaseProgress,
-    DriftCheck,
     GateReports,
+    PromotionDriftSummary,
     PromotionSummary,
     ProviderDriftSummary,
     SuiteEvaluationStart,
@@ -31,12 +32,14 @@ __all__ = [
     "CaseOutcome",
     "CaseProgress",
     "CategoryDelta",
-    "DriftCheck",
     "Footprint",
     "FootprintDelta",
     "GateDecision",
     "GateReports",
     "GateStatus",
+    "PromotionDrift",
+    "PromotionDriftRequest",
+    "PromotionDriftSummary",
     "PromotionReason",
     "PromotionRefusal",
     "PromotionSummary",
@@ -53,7 +56,6 @@ __all__ = [
     "SuiteGateRequest",
     "SuiteGateSummary",
     "TriggeredSignal",
-    "check_drift",
     "list_runs",
     "promote",
     "upgrade_run_history",

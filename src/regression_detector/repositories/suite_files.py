@@ -15,7 +15,7 @@ from yaml import YAMLError, safe_load
 
 from ..domain.models import Category, Dataset, DatasetCase, Price, PromptConfig
 from ..domain.records import VariantRecord
-from ..domain.suite import Parameters, Provider, Scorers, Suite, Thresholds, Variant
+from ..domain.suite import Parameters, PromotionDriftPolicy, Provider, Scorers, Suite, Thresholds, Variant
 from ..exceptions import SuiteFileError
 from .validation import describe
 
@@ -36,6 +36,7 @@ class _SuiteFile(BaseModel):
     categories: list[Category] = Field(min_length=1)
     scorers: Scorers
     thresholds: Thresholds = Field(default_factory=Thresholds)
+    promotion_drift: PromotionDriftPolicy = Field(default_factory=PromotionDriftPolicy)
     # None leaves the Suite's default
     repeats: int | None = None
 
@@ -74,6 +75,7 @@ def load_suite(directory: Path) -> Suite:
             "categories": tuple(declared.categories),
             "scorers": declared.scorers,
             "thresholds": declared.thresholds,
+            "promotion_drift": declared.promotion_drift,
             **({"repeats": declared.repeats} if declared.repeats is not None else {}),
             "golden_dataset": dataset,
         },

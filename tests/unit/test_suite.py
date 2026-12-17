@@ -5,7 +5,16 @@ from datetime import UTC, datetime
 import pytest
 
 from regression_detector.domain.models import Category, Dataset, DatasetCase, Difficulty, Example, Price, PromptConfig
-from regression_detector.domain.suite import JudgeScorer, Parameters, Provider, Scorers, Suite, Thresholds, Variant
+from regression_detector.domain.suite import (
+    JudgeScorer,
+    Parameters,
+    PromotionDriftPolicy,
+    Provider,
+    Scorers,
+    Suite,
+    Thresholds,
+    Variant,
+)
 
 B, T = Category.BILLING, Category.TECHNICAL
 
@@ -31,12 +40,14 @@ def _suite(
     thresholds: Thresholds | None = None,
     repeats: int = 3,
     judge: JudgeScorer | None = None,
+    promotion_drift: PromotionDriftPolicy | None = None,
 ) -> Suite:
     return Suite(
         name="email-triage",
         categories=(B, T),
         scorers=Scorers(judge=judge),
         thresholds=thresholds or Thresholds(),
+        promotion_drift=promotion_drift or PromotionDriftPolicy(),
         repeats=repeats,
         golden_dataset=Dataset(hash="file-hash", cases=cases),
     )
@@ -52,6 +63,13 @@ def test_changing_the_judge_thresholds_keeps_the_suite_version():
     tuned = _suite(thresholds=Thresholds(judge_mean_warning=0.5, judge_mean_critical=1), judge=JUDGE)
 
     assert tuned.version == _suite(judge=JUDGE).version
+
+
+def test_changing_the_promotion_drift_window_or_threshold_keeps_the_suite_version():
+    tuned = _suite(promotion_drift=PromotionDriftPolicy(window=3, threshold=2))
+
+    assert tuned.promotion_drift == PromotionDriftPolicy(window=3, threshold=2)
+    assert tuned.version == _suite().version
 
 
 def test_changing_the_repeats_keeps_the_suite_version():

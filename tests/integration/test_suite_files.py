@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from regression_detector.domain.models import Category, Difficulty, Price
-from regression_detector.domain.suite import JudgeScorer, Provider, Thresholds
+from regression_detector.domain.suite import JudgeScorer, PromotionDriftPolicy, Provider, Thresholds
 from regression_detector.exceptions import SuiteFileError, UsageError
 from regression_detector.repositories.suite_files import file_hash, load_dataset, load_prompt, load_suite, load_variant
 
@@ -117,6 +117,16 @@ def test_judge_thresholds_default_to_a_drop_of_0_3_to_warn_and_0_6_to_block(suit
     assert (thresholds.judge_mean_warning, thresholds.judge_mean_critical) == (0.3, 0.6)
 
 
+def test_a_suite_reads_its_promotion_drift_window_and_threshold(suite_dir):
+    (suite_dir / "suite.yaml").write_text(SUITE_YAML + "promotion_drift:\n  window: 5\n  threshold: 6\n")
+
+    assert load_suite(suite_dir).promotion_drift == PromotionDriftPolicy(window=5, threshold=6)
+
+
+def test_promotion_drift_spans_7_baselines_and_flags_a_fall_past_8_points_by_default(suite_dir):
+    assert load_suite(suite_dir).promotion_drift == PromotionDriftPolicy(window=7, threshold=8)
+
+
 def test_a_variant_loads_its_prompt_from_a_path_relative_to_itself(suite_dir):
     variant = load_variant(suite_dir / "variant.yaml")
 
@@ -153,6 +163,8 @@ def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared
         ("suite.yaml", JUDGED_SUITE_YAML.replace("provider: ollama", "provider: openai"), "scorers.judge.provider"),
         ("suite.yaml", JUDGED_SUITE_YAML[: JUDGED_SUITE_YAML.index("    rubric:")], "scorers.judge.rubric"),
         ("suite.yaml", SUITE_YAML + "  judge_mean_critical: 0\n", "thresholds.judge_mean_critical"),
+        ("suite.yaml", SUITE_YAML + "promotion_drift:\n  window: 1\n", "promotion_drift.window"),
+        ("suite.yaml", SUITE_YAML + "promotion_drift:\n  moving_average: 0.85\n", "promotion_drift.moving_average"),
         ("golden_dataset.jsonl", CASE.replace("billing", "invoices") + "\n", "golden_dataset.jsonl line 1"),
         ("golden_dataset.jsonl", f"{CASE}\n{CASE}\n", "b-001 appears more than once"),
         ("golden_dataset.jsonl", "", "has no cases"),
@@ -164,11 +176,13 @@ def test_a_variant_reads_its_price_in_usd_per_million_tokens(suite_dir, declared
         "no repeats",
         "unknown category",
         "unknown Scorer",
+        "name of another directory",
+        "case of an undeclared category",
         "unknown Judge provider",
         "Judge without a rubric",
         "Judge threshold of no drop",
-        "name of another directory",
-        "case of an undeclared category",
+        "Promotion drift window of one Baseline",
+        "unknown Promotion drift key",
         "case of an unknown category",
         "duplicate case id",
         "empty Golden dataset",
@@ -221,6 +235,7 @@ def test_the_committed_email_triage_suite_and_variant_load():
     assert suite.name == "email-triage"
     assert len(suite.golden_dataset.cases) == 40
     assert suite.thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
+    assert suite.promotion_drift == PromotionDriftPolicy(window=7, threshold=8)
     assert suite.scorers.judge is not None
     # On Ollama while CI has no Anthropic key, on another model family than the Variant's
     assert (suite.scorers.judge.provider, suite.scorers.judge.model) == (Provider.OLLAMA, "llama3.2:3b")

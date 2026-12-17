@@ -26,6 +26,11 @@ class RunFileError(UsageError):
     """The Run file handed to promote is missing, or isn't a JSON report the gate wrote."""
 
 
+class GitHistoryError(UsageError):
+    """The git history of a Suite's file can't be read: it isn't in a git repository, the clone is shallow, or git
+    can't run."""
+
+
 class InfrastructureError(RegressionDetectorError):
     """An external system failed, so there is no result to judge."""
 

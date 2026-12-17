@@ -2,35 +2,18 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ..domain.baseline_gate import GateResult, PromotionReason
-from ..domain.metrics import DriftConfig, detect_drift
 from ..domain.models import GateStatus
 from ..domain.promotion import PromotionRefusal
+from ..domain.promotion_drift import PromotionTrend
 from ..domain.records import RunRecord, SuiteRecord, VariantRecord
 from ..domain.suite import JudgeScorer
-from ..reporting.json_report import gate_document
-
-
-@dataclass(frozen=True)
-class DriftCheck:
-    """Whether the moving average of the last `window` Runs fell below `threshold`."""
-
-    window: int
-    threshold: float
-    runs_available: int
-    # None until there are `window` Runs to average
-    moving_average: float | None
-    detected: bool
-
-    @classmethod
-    def of(cls, accuracies: list[float], config: DriftConfig) -> DriftCheck:
-        """`accuracies` in chronological order, the oldest first."""
-        detected, moving_average = detect_drift(accuracies, config.window, config.threshold)
-        return cls(config.window, config.threshold, len(accuracies), moving_average, detected)
+from ..reporting.json_report import gate_document, promotion_trend_document
 
 
 @dataclass(frozen=True)
@@ -141,3 +124,27 @@ class ProviderDriftSummary:
     gate: SuiteGateSummary
     # None when the Gate status is ok, so there was nothing to alert on
     alert: Alert | None
+
+
+@dataclass(frozen=True)
+class PromotionDriftSummary:
+    """What a check for Promotion drift found: the trend of the Suite's Baselines in the history of its Baseline file,
+    where its report went, and the alert it sent."""
+
+    suite: str
+    baseline_file: Path
+    trend: PromotionTrend
+    # The Markdown report, for the PR comment of a Promotion
+    report: Path
+    # None when the trend is no Promotion drift, so there was nothing to alert on
+    alert: Alert | None
+
+    def document(self) -> dict[str, Any]:
+        """The trend as JSON, where its report went, and the alert."""
+        return {
+            "suite": self.suite,
+            "baseline_file": str(self.baseline_file),
+            **promotion_trend_document(self.trend),
+            "report": str(self.report),
+            "alert": dataclasses.asdict(self.alert) if self.alert is not None else None,
+        }

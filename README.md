@@ -35,15 +35,17 @@ uv run regression-detector db upgrade                          # crea o migra el
 uv run regression-detector gate email-triage                   # gate de la Suite contra su Baseline
 uv run regression-detector promote email-triage --run reports/email-triage.json   # ese Run pasa a ser el Baseline
 uv run regression-detector history                             # runs guardados
+uv run regression-detector drift promotion email-triage        # tendencia de los Baselines (Promotion drift)
 ```
 
-Comandos: `gate` (gate de CI) · `promote` · `history` · `drift provider` (Provider drift) · `drift` · `db upgrade`.
+Comandos: `gate` (gate de CI) · `promote` · `history` · `drift provider` (Provider drift) · `drift promotion`
+(Promotion drift) · `db upgrade`.
 Todos aceptan `--format json`, que deja en stdout solo el JSON del resultado, y `--verbose`,
 que sube el nivel del log de diagnóstico, siempre en stderr.
 
 El historial de runs vive en SQLite por defecto (`results/eval.db`); con
 `DB__URL=postgresql+psycopg://usuario:clave@host:5432/base` pasa a Postgres sin tocar
-código. `gate`, `drift provider`, `history` y `drift` se niegan a usar una base sin
+código. `gate`, `drift provider` y `history` se niegan a usar una base sin
 migrar y nombran `db upgrade` (con `--no-history`, `gate` y `drift provider` no la tocan). Los tests de Postgres levantan un contenedor con
 testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
 exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
@@ -53,6 +55,8 @@ del gate). `promote`: `0` promovido · `1` rechazado (Run incompleto, crítico, 
 Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado. `drift provider`: `0` con
 cualquier Gate status, porque el drift nunca bloquea · `2` error de uso (sin Baseline comparable, o con el prompt
 cambiado desde él) · `4` error de infraestructura, Incomplete run incluido, o una alerta que Slack no aceptó.
+`drift promotion`: `0` con cualquier tendencia · `2` error de uso (fuera de un repo git, o en un clon shallow,
+cuyo historial está cortado) · `4` una alerta que Slack no aceptó o un error inesperado.
 
 ## Cómo cambiar el Baseline (Promotion)
 
@@ -162,8 +166,8 @@ Ningún fallo del proveedor produce un veredicto falso: o el caso recibe su voto
   los dos adaptadores y para el Judge.
 - **Si los reintentos se agotan, el Run para sin decisión.** `gate` sale con `4` y dice cuántos casos llegó a
   puntuar. Esos casos quedan como **Incomplete run** en `reports/<suite>.json` (sin Gate status ni HTML) y en el
-  historial, y `reports/<suite>.md` explica que no hubo decisión y qué la paró; `history` lo marca, `drift` lo
-  ignora y `promote` lo rechaza. Un Run que no puntuó ningún caso no guarda nada. `gate` borra sus reportes
+  historial, y `reports/<suite>.md` explica que no hubo decisión y qué la paró; `history` lo marca y `promote`
+  lo rechaza. Un Run que no puntuó ningún caso no guarda nada. `gate` borra sus reportes
   anteriores antes de la primera llamada, para que ninguno de un gate previo afirme un Gate status tras un `4`.
 - Una respuesta de Anthropic cortada por el `MAX_TOKENS` del adaptador para el Run: es un límite de
   configuración, no la calidad de la Variant.
@@ -182,8 +186,8 @@ Baseline sigue siendo comparable:
 | `judge_mean_warning` | 0.3 | caída de la media del Judge que marca WARNING |
 | `judge_mean_critical` | 0.6 | caída de la media del Judge que es CRITICAL aunque todos los casos pasen |
 
-La deriva lenta se configura por entorno (ver `.env.example`): `DRIFT_WINDOW` / `DRIFT_THRESHOLD`
-(7 / 0.85), media móvil sobre el historial de runs.
+El Promotion drift se configura en el bloque `promotion_drift` del mismo `suite.yaml` (ver abajo), que
+tampoco cambia la Suite version.
 
 Además: **cualquier** regresión individual marca al menos WARNING (churn), aunque el
 neto sea positivo. Con 40 casos, 1 caso = 2.5 pts — el tamaño del dataset define la
@@ -192,6 +196,26 @@ resolución de la métrica.
 Las regresiones en Flaky cases nunca bloquean: si una caída global o un Category collapse pasa su
 umbral crítico solo por ellas, la señal mantiene su valor y su umbral pero marca WARNING, y lo dice. La caída de la
 media del Judge no depende de las regresiones, así que los Flaky cases no la suavizan.
+
+## Promotion drift
+
+Cada Promotion pasa el gate, pero una serie de Promotions que pierden 2.5 pts cada una no la para ninguna:
+eso es **Promotion drift**. `drift promotion email-triage` lee los Baselines del historial git de
+`suites/email-triage/baseline.json` (un Baseline por cada commit que lo cambió, siguiendo los primeros padres:
+en main, uno por PR mergeado) y mide cuánto cayó el accuracy del más antiguo al más nuevo de la ventana
+(ADR-0006):
+
+```yaml
+promotion_drift:
+  window: 7       # los últimos 7 Baselines, el actual incluido
+  threshold: 8    # una caída de más de 8 pts entre ellos es Promotion drift
+```
+
+La tendencia solo compara Baselines de la misma Suite version: arranca de nuevo cuando cambia el Golden dataset o
+los Scorers. Con menos de dos Baselines no hay tendencia, y el comando dice por qué. El umbral por defecto es el
+crítico del gate, así que ninguna Promotion que pasó el gate es drift por sí sola. Necesita el historial entero:
+en un clon shallow sale con `2` y pide `fetch-depth: 0`. Como `drift provider`, avisa a Slack (o a la consola),
+nunca bloquea, y escribe la tendencia en `reports/<suite>.promotion-drift.md`.
 
 ## Latencia, tokens y coste (Footprint)
 
@@ -236,8 +260,9 @@ Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavaila
   Suite, con su provider y su modelo en `suite.yaml`, así que entra en la Suite version: un
   Judge distinto nunca mezcla sus scores con los del Baseline. Corre en otro modelo que la
   Variant (self-preference bias).
-- **Slow drift aparte de las regresiones por run.** La media móvil de 7 runs caza la
-  degradación gradual que ningún diff individual dispara.
+- **Promotion drift sobre los Baselines de git (ADR-0006).** Una serie de Promotions pequeñas puede
+  degradar la Suite sin que ningún diff individual lo dispare; los Baselines del historial de `baseline.json`
+  son lo único aprobado y mergeado, así que la tendencia se mide sobre ellos y no sobre el historial de runs.
 
 ## Estructura
 
@@ -248,7 +273,7 @@ src/regression_detector/
 ├── clients/         llm/ (LLMClient + adaptadores Anthropic y Ollama) y notifiers/ (Slack, consola)
 ├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLAlchemy)
 ├── db/              engine, tablas ORM y aplicación de las migraciones (en migrations/, fuera del paquete)
-├── reporting/       reportes HTML, JSON y Markdown del gate
+├── reporting/       reportes HTML, JSON y Markdown del gate y de la tendencia de los Baselines; alertas de drift
 ├── cli/             comandos: parsean, llaman a un caso de uso y eligen el código de salida
 ├── composition.py   composition root: settings -> clientes y casos de uso (make_*)
 ├── config.py        settings tipados (entorno + .env)
@@ -273,8 +298,9 @@ un check requerido, así que el filtro va dentro del job.
   (commiteado, porque `results/` no viaja a CI).
 - **Reporte:** el Markdown que escribe `gate` (`reports/email-triage.md`: Gate status y Signals, tabla por categoría,
   Regressions, Improvements, Flaky cases, Judge mean y Footprint) va a un único comentario del PR, que cada corrida
-  actualiza en vez de duplicar, y al step summary del job. Los reportes se suben como artifact `eval-report`,
-  aunque el job falle.
+  actualiza en vez de duplicar, y al step summary del job. Si el PR cambia `baseline.json` (una Promotion), el
+  comentario añade la tendencia de los Baselines, el nuevo incluido, que escribe `drift promotion`. Los reportes
+  se suben como artifact `eval-report`, aunque el job falle.
 - **Resultado:** el job sigue al exit code de `gate`. `0` pasa; `1` falla como bloqueado, `2` como error de uso,
   `3` con "Promotion required: add the `promote-baseline` label" y `4` como error de infraestructura.
 
@@ -283,9 +309,11 @@ Lint, tests y el build de la imagen Docker corren aparte, en `ci.yml`, en cada P
 `.github/workflows/nightly-drift.yml`: cada noche, y a demanda con `gh workflow run nightly-drift --ref main`,
 corre `drift provider --no-history` sobre main para cada Suite de `suites/`. Ese comando vuelve a correr la Variant
 que registra el `baseline.json` y la gatea contra él: nada cambió en el repo, así que un Gate status distinto de ok
-es **Provider drift**, el proveedor cambiando el modelo detrás del mismo nombre. Con drift, el comando avisa a Slack
-(el secret `SLACK_WEBHOOK_URL`; sin él, la alerta queda en el log) y el workflow abre un issue con el label `drift`,
-o comenta en el que ya esté abierto. El job solo falla si un check no pudo terminar.
+es **Provider drift**, el proveedor cambiando el modelo detrás del mismo nombre. Después corre `drift promotion`
+para cada Suite, aunque Provider drift no haya terminado: lee el historial completo (el checkout usa
+`fetch-depth: 0`) y escribe la tendencia en el step summary. Con drift de cualquiera de los dos tipos, el comando
+avisa a Slack (el secret `SLACK_WEBHOOK_URL`; sin él, la alerta queda en el log) y el workflow abre un issue con el
+label `drift`, o comenta en el que ya esté abierto. El job solo falla si un check no pudo terminar.
 
 Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
 ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en

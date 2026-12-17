@@ -6,11 +6,11 @@ from dataclasses import dataclass
 
 from ..clients.notifiers import Notifier
 from ..domain.models import GateStatus
-from ..exceptions import NotificationError
 from ..reporting.drift_alert import provider_drift_alert
 from ..repositories.run_history import RunHistory
+from .alerts import send_alert
 from .suite_gate import SuiteGate, SuiteGateObserver, SuiteGateRequest
-from .summaries import Alert, ProviderDriftSummary
+from .summaries import ProviderDriftSummary
 
 
 @dataclass(frozen=True)
@@ -40,9 +40,4 @@ class ProviderDrift:
         if gated.baseline is None or comparison is None or comparison.decision.status is GateStatus.OK:
             return ProviderDriftSummary(gate=gated, alert=None)
         lines = tuple(provider_drift_alert(gated.baseline, gated.candidate, comparison))
-        try:
-            async with self._notifier_for() as notifier:
-                await notifier.send(lines)
-        except NotificationError as error:
-            return ProviderDriftSummary(gate=gated, alert=Alert(lines=lines, error=str(error)))
-        return ProviderDriftSummary(gate=gated, alert=Alert(lines=lines))
+        return ProviderDriftSummary(gate=gated, alert=await send_alert(self._notifier_for, lines))

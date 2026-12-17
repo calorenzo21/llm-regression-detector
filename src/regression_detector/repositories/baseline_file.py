@@ -6,14 +6,17 @@ compared with, and only a Promotion replaces it.
 """
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
 from ..domain.baseline_gate import OutdatedBaseline
+from ..domain.promotion_drift import BaselineRevision
 from ..domain.records import RunRecord
 from ..exceptions import BaselineWriteError, SuiteFileError
+from .git import file_history
 from .validation import describe
 
 BASELINE_FILE = "baseline.json"
@@ -60,18 +63,40 @@ def read_baseline(path: Path) -> RunRecord | OutdatedBaseline | None:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    return _parse(text, str(path))
+
+
+def baseline_history(path: Path) -> Iterator[BaselineRevision]:
+    """Each version of the Baseline file at `path` in its git history, newest first, along HEAD's first parents: on
+    main, the Baselines main had, one per Promotion merged.
+
+    Raises GitHistoryError when the history can't be read, and SuiteFileError
+    for a version that doesn't parse.
+    """
+    for revision in file_history(path):
+        origin = f"{path} at commit {revision.commit[:12]}"
+        yield BaselineRevision(
+            commit=revision.commit,
+            committed_at=revision.committed_at,
+            baseline=_parse(revision.content, origin) if revision.content is not None else None,
+        )
+
+
+def _parse(text: str, origin: str) -> RunRecord | OutdatedBaseline:
+    """The Baseline `text` holds, or OutdatedBaseline for one of another schema version. `origin` names where it was
+    read in a SuiteFileError."""
     try:
         document: Any = json.loads(text)
     except json.JSONDecodeError as error:
-        raise SuiteFileError(f"{path} is not valid JSON: {error}") from error
+        raise SuiteFileError(f"{origin} is not valid JSON: {error}") from error
     if not isinstance(document, dict):
-        raise SuiteFileError(f"{path} is malformed: a Baseline is a JSON object.")
+        raise SuiteFileError(f"{origin} is malformed: a Baseline is a JSON object.")
     if document.get("schema_version") != SCHEMA_VERSION:
         return OutdatedBaseline(schema_version=document.get("schema_version"))
     try:
         return RunRecord.model_validate(document)
     except ValidationError as error:
-        raise SuiteFileError(f"{path} is malformed:\n{describe(error)}") from error
+        raise SuiteFileError(f"{origin} is malformed:\n{describe(error)}") from error
 
 
 def write_baseline(record: RunRecord, path: Path) -> None:

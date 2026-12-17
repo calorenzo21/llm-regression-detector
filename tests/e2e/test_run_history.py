@@ -1,4 +1,4 @@
-"""history, drift and db upgrade end to end: the Run history gate records each Run in, where DB__URL points."""
+"""history and db upgrade end to end: the Run history gate records each Run in, where DB__URL points."""
 
 import json
 
@@ -51,7 +51,6 @@ def test_db_upgrade_prepares_an_empty_history(run_cli):
     ("command", "upgrade"),
     [
         (["history"], "regression-detector db upgrade"),
-        (["drift"], "regression-detector db upgrade"),
         (["history", "--db", "other history.db"], "regression-detector db upgrade --db 'other history.db'"),
     ],
 )
@@ -79,19 +78,6 @@ def _gate_right_then_wrong(email_triage, ollama, gate):
     gate()
     classify(email_triage, ollama, as_category="general")
     gate()
-
-
-def test_drift_fails_when_the_moving_average_falls_below_its_threshold(email_triage, ollama, gate, run_cli, monkeypatch):
-    monkeypatch.setenv("DRIFT_WINDOW", "2")
-    _gate_right_then_wrong(email_triage, ollama, gate)
-
-    monkeypatch.setenv("DRIFT_THRESHOLD", "0.9")
-    drifting = run_cli("drift")
-    monkeypatch.setenv("DRIFT_THRESHOLD", "0.5")
-    steady = run_cli("drift")
-
-    assert drifting.exit_code == 1
-    assert steady.exit_code == 0
 
 
 def test_history_lists_each_stored_run_in_a_table(email_triage, ollama, gate, run_cli):
@@ -133,27 +119,3 @@ def test_db_upgrade_names_the_revision_it_reached(run_cli):
 
     assert "Run history is at the latest migration, 0007." in text.stdout
     assert json.loads(as_json.stdout) == {"revision": "0007"}
-
-
-def test_drift_reports_the_moving_average_against_its_threshold(email_triage, ollama, gate, run_cli, monkeypatch):
-    monkeypatch.setenv("DRIFT_WINDOW", "2")
-    monkeypatch.setenv("DRIFT_THRESHOLD", "0.9")
-    classify(email_triage, ollama)
-    gate()
-
-    too_few = run_cli("drift")
-    classify(email_triage, ollama, as_category="general")
-    gate()
-    text = run_cli("drift")
-    as_json = run_cli("drift", "--format", "json")
-
-    assert "Drift needs 2 stored Runs; Run history has 1." in too_few.stdout
-    assert "Drift detected: the moving average of the last 2 Runs is 62.50%, below the 90% threshold." in text.stdout
-    assert as_json.exit_code == 1
-    assert json.loads(as_json.stdout) == {
-        "window": 2,
-        "threshold": 0.9,
-        "runs_available": 2,
-        "moving_average": 0.625,
-        "detected": True,
-    }

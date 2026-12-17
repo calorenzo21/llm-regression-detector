@@ -84,6 +84,21 @@ def test_a_variable_that_named_a_model_draws_a_warning_that_the_suite_declares_i
     ) in result.stderr
 
 
+@pytest.mark.parametrize("variable", ["DRIFT_WINDOW", "DRIFT_THRESHOLD"])
+def test_a_variable_of_the_moving_average_drift_draws_a_warning_that_the_suite_declares_promotion_drift(
+    email_triage, ollama, run_cli, variable
+):
+    Path(".env").write_text(f"{variable}=5\n")
+
+    result = _gate_against_a_matching_baseline(email_triage, ollama, run_cli)
+
+    assert result.exit_code == 0
+    assert (
+        f"{variable} is no longer read: a Suite declares the window and the threshold of its Promotion drift "
+        "in suite.yaml, under promotion_drift."
+    ) in result.stderr
+
+
 def test_an_invalid_judge_concurrency_stops_the_cli_before_any_call(email_triage, run_cli, monkeypatch):
     monkeypatch.setenv("JUDGE__CONCURRENCY", "0")
 
