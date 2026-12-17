@@ -1,12 +1,54 @@
-"""The Markdown report of a Suite's gate, which CI posts verbatim as the PR comment and the job's step summary."""
+"""The Markdown reports CI posts verbatim as the PR comment and the job's step summary: a Suite's gate, and the trend of
+its Baselines when the PR promotes."""
+
+from datetime import UTC
+from pathlib import PurePath
 
 from ..domain.baseline_gate import GateResult, PromotionReason
 from ..domain.gate import TriggeredSignal
 from ..domain.models import CaseDiff, CaseOutcome, FigureDelta, FootprintDelta, GateStatus, RunDiff
+from ..domain.promotion_drift import PromotionTrend
 from ..domain.records import RunRecord
 from .figures import FIGURES, figure, mean
 
 _STATUS = {GateStatus.OK: "✅ **OK**", GateStatus.WARNING: "⚠️ **WARNING**", GateStatus.CRITICAL: "🚨 **CRITICAL**"}
+
+
+def render_promotion_drift_markdown(suite: str, baseline_file: PurePath, trend: PromotionTrend) -> str:
+    """The trend of a Suite's Baselines: whether it is Promotion drift, and each Baseline with the commit that promoted
+    it, in full, which GitHub links."""
+    mark = "🚨" if trend.detected else "✅" if trend.fall is not None else "ℹ️"  # noqa: RUF001 (the emoji, not an i)
+    rows = []
+    previous: float | None = None
+    for promoted in trend.baselines:
+        baseline, variant = promoted.baseline, promoted.baseline.variant
+        change = f"{(baseline.accuracy - previous) * 100:+.2f} pts" if previous is not None else ""
+        rows.append(
+            f"| {promoted.commit} | {promoted.committed_at.astimezone(UTC):%Y-%m-%d %H:%M} | {variant.provider} "
+            f"`{variant.model}` `{variant.fingerprint[:12]}` | {baseline.accuracy:.2%} | {change} |"
+        )
+        previous = baseline.accuracy
+    policy = trend.policy
+    return (
+        "\n\n".join(
+            [
+                f"## Promotion drift: {suite}",
+                f"{mark} **{trend.headline()}**: {trend.describe()}.",
+                _table(
+                    "### Baselines, the oldest first",
+                    ["Promoted in commit", "On (UTC)", "Variant", "Accuracy", "Change"],
+                    rows,
+                    numeric_from=3,
+                    note=(
+                        f"Each commit that changed `{baseline_file.as_posix()}` promoted a Baseline. The trend spans the "
+                        f"last {policy.window} of one Suite version, and is Promotion drift when their accuracy fell more "
+                        f"than {policy.threshold:g} pts across them (`promotion_drift` in suite.yaml)."
+                    ),
+                ),
+            ]
+        )
+        + "\n"
+    )
 
 
 def render_gate_markdown(candidate: RunRecord, baseline: RunRecord | None, result: GateResult) -> str:

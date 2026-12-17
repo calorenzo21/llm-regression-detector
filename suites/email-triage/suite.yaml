@@ -63,3 +63,16 @@ thresholds:
   judge_mean_warning: 0.3
   # A drop of 0.6 or more blocks the merge, even when every case passes
   judge_mean_critical: 0.6
+
+# Promotion drift: a sustained decline across successive Baselines, each
+# Promotion small enough to pass the gate. `drift promotion` reads the
+# Baselines from the git history of baseline.json, and measures how far their
+# accuracy fell across the window. A change of Suite version starts the trend
+# again. Like the thresholds, this block is left out of the Suite version.
+promotion_drift:
+  # How many of the latest Baselines the trend spans, the current one included
+  window: 7
+  # A fall in overall accuracy across the window past it, in percentage points,
+  # is Promotion drift. At the critical threshold, no single Promotion that
+  # passed the gate is drift on its own.
+  threshold: 8

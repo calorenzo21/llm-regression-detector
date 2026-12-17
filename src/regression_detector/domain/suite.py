@@ -1,6 +1,7 @@
 """Suites and Variants: what a Run measures, and what it evaluates.
 
-A Suite is a Golden dataset, its Scorers and its gate thresholds. Its version
+A Suite is a Golden dataset, its Scorers, its gate thresholds and when the
+trend of its Baselines is Promotion drift. Its version
 identifies what it measures, so a Baseline is comparable only with Candidate
 runs of the same Suite version. A Variant is the prompt, provider, model and
 parameters a Run evaluates; its fingerprint identifies it.
@@ -45,6 +46,18 @@ class Thresholds(BaseModel):
     judge_mean_critical: float = Field(default=0.6, gt=0, le=4)
 
 
+class PromotionDriftPolicy(BaseModel):
+    """When the trend of a Suite's Baselines is Promotion drift: their accuracy fell more than `threshold` points
+    across the last `window` of them."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # How many of the latest Baselines the trend spans, the current one included
+    window: int = Field(default=7, ge=2)
+    # A fall in overall accuracy past it, in percentage points, is Promotion drift
+    threshold: float = Field(default=8, ge=0, le=100)
+
+
 class Provider(StrEnum):
     ANTHROPIC = "anthropic"
     OLLAMA = "ollama"
@@ -86,6 +99,7 @@ class Suite(BaseModel):
     categories: tuple[Category, ...]
     scorers: Scorers
     thresholds: Thresholds
+    promotion_drift: PromotionDriftPolicy = Field(default_factory=PromotionDriftPolicy)
     # How many times every Run executes each case, each repeat a vote for its category (ADR-0003)
     repeats: int = Field(default=3, ge=1)
     golden_dataset: Dataset
@@ -110,10 +124,11 @@ class Suite(BaseModel):
         """The hash of what the Suite measures: its Golden dataset and its Scorers, the Judge's rubric, provider and model
         included.
 
-        The thresholds and the repeats are left out, so tuning the gate keeps
-        the Baseline comparable. The cases are sorted by id, so reordering the
-        lines of the Golden dataset changes nothing. A Suite without a Judge
-        hashes as it did before Judges were Scorers.
+        The thresholds, the Promotion drift policy and the repeats are left
+        out, so tuning the gate keeps the Baseline comparable. The cases are
+        sorted by id, so reordering the lines of the Golden dataset changes
+        nothing. A Suite without a Judge hashes as it did before Judges were
+        Scorers.
         """
         return _digest(
             {

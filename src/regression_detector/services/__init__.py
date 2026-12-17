@@ -11,6 +11,7 @@ from ..domain.promotion import PromotionRefusal
 from ..domain.records import RunRecord
 from .history import check_drift, list_runs, upgrade_run_history
 from .promotion import promote
+from .promotion_drift import PromotionDrift, PromotionDriftRequest
 from .provider_drift import ProviderDrift, ProviderDriftRequest
 from .suite_gate import SuiteGate, SuiteGateObserver, SuiteGateRequest
 from .summaries import (
@@ -18,6 +19,7 @@ from .summaries import (
     CaseProgress,
     DriftCheck,
     GateReports,
+    PromotionDriftSummary,
     PromotionSummary,
     ProviderDriftSummary,
     SuiteEvaluationStart,
@@ -37,6 +39,9 @@ __all__ = [
     "GateDecision",
     "GateReports",
     "GateStatus",
+    "PromotionDrift",
+    "PromotionDriftRequest",
+    "PromotionDriftSummary",
     "PromotionReason",
     "PromotionRefusal",
     "PromotionSummary",

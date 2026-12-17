@@ -1,8 +1,9 @@
 """The commands. Each one calls one use case and maps its summary to output and an exit code.
 
-Exit codes: gate exits with a GateExit, promote with a PromoteExit and drift
-provider with a ProviderDriftExit; all three exit 2 on a usage error and 4 on
-any other error. drift without a command exits 1 when it finds drift. The other
+Exit codes: gate exits with a GateExit, promote with a PromoteExit, and drift
+provider and drift promotion with a DriftExit; all of them exit 2 on a usage
+error and 4 on any other error. drift without a command exits 1 when it finds
+drift. The other
 commands exit 1 on an error the project raises, and Typer exits 2 on a usage
 error.
 """
@@ -24,10 +25,18 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from .. import services
-from ..composition import make_drift_config, make_provider_drift, make_run_history, make_suite_gate
+from ..composition import make_drift_config, make_promotion_drift, make_provider_drift, make_run_history, make_suite_gate
 from ..config import Settings, get_settings, variables_no_longer_read
 from ..exceptions import ConfigurationError, RegressionDetectorError, RunHistoryNotMigratedError, UsageError
-from ..services import GateStatus, ProviderDriftRequest, ProviderDriftSummary, SuiteGateRequest, SuiteGateSummary
+from ..services import (
+    Alert,
+    GateStatus,
+    PromotionDriftRequest,
+    ProviderDriftRequest,
+    ProviderDriftSummary,
+    SuiteGateRequest,
+    SuiteGateSummary,
+)
 from .output import Output, OutputFormat, make_output
 
 EXIT_ERROR = 1
@@ -61,14 +70,15 @@ class PromoteExit(IntEnum):
     INFRASTRUCTURE_ERROR = GateExit.INFRASTRUCTURE_ERROR
 
 
-class ProviderDriftExit(IntEnum):
-    """What drift provider's exit code tells CI. Drift never blocks, so whatever the Gate status it exits 0."""
+class DriftExit(IntEnum):
+    """What drift provider's and drift promotion's exit code tells CI. Drift never blocks, so whatever they find they
+    exit 0."""
 
-    # The Run was gated against the Baseline, and any alert delivered
+    # The Suite was checked, and any alert delivered
     CHECKED = 0
-    # Bad arguments, settings or Suite files
+    # Bad arguments, settings or Suite files, or a git history that can't be read
     USAGE_ERROR = GateExit.USAGE_ERROR
-    # An external system failed, so there is no Gate status or its alert wasn't delivered, or the command crashed
+    # An external system failed, so the check found nothing or its alert wasn't delivered, or the command crashed
     INFRASTRUCTURE_ERROR = GateExit.INFRASTRUCTURE_ERROR
 
 
@@ -161,7 +171,7 @@ def _gate_exit(summary: SuiteGateSummary) -> GateExit:
 
 
 def _exit_for_error(error: RegressionDetectorError) -> int:
-    """For gate, promote and drift provider: a usage error is the caller's to fix; any other error stopped the command
+    """For gate, promote and both drift checks: a usage error is the caller's to fix; any other error stopped the command
     before it could decide."""
     return GateExit.USAGE_ERROR if isinstance(error, UsageError) else GateExit.INFRASTRUCTURE_ERROR
 
@@ -239,7 +249,7 @@ def drift_provider(
     usage error, and 4 on an infrastructure error or an alert Slack didn't take.
     """
     with _invocation(
-        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=ProviderDriftExit.INFRASTRUCTURE_ERROR
+        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=DriftExit.INFRASTRUCTURE_ERROR
     ) as cli:
         request = ProviderDriftRequest(suite=suite)
         observer = cli.output.suite_gate_observer()
@@ -255,10 +265,41 @@ def drift_provider(
 
         summary = asyncio.run(check())
         cli.output.provider_drift(summary)
-        if summary.alert is not None and summary.alert.error is not None:
-            logger.error("The Provider drift alert was not delivered: %s.", summary.alert.error)
-            raise typer.Exit(ProviderDriftExit.INFRASTRUCTURE_ERROR)
-        raise typer.Exit(ProviderDriftExit.CHECKED)
+        raise typer.Exit(_drift_exit("Provider drift", summary.alert))
+
+
+@drift_app.command("promotion")
+def drift_promotion(
+    ctx: typer.Context,
+    suite: Annotated[str, typer.Argument(help="The Suite to check: a directory under suites/.")],
+    out_dir: Annotated[Path, typer.Option(help="Where the Markdown report goes.", file_okay=False)] = Path("reports"),
+    output_format: FormatOption = OutputFormat.TEXT,
+    verbose: VerboseOption = False,
+) -> None:
+    """Read the Suite's Baselines from the git history of its baseline.json, and alert when their accuracy fell past the
+    threshold across the window: Promotion drift.
+
+    The window and the threshold are promotion_drift in suite.yaml. The
+    history must be whole: in a shallow clone, fetch it first. The alert
+    goes to Slack when SLACK__WEBHOOK_URL is set, and to the console
+    otherwise. Drift never blocks: exits 0 whatever the trend, 2 on a usage
+    error, and 4 on an alert Slack didn't take or an unexpected error.
+    """
+    with _invocation(
+        ctx, output_format, verbose, exit_code_for=_exit_for_error, unexpected_exit=DriftExit.INFRASTRUCTURE_ERROR
+    ) as cli:
+        promotion_drift = make_promotion_drift(cli.settings, cli.output.alert, transport=cli.runtime.transport)
+        summary = asyncio.run(promotion_drift.run(PromotionDriftRequest(suite=suite, out_dir=out_dir)))
+        cli.output.promotion_drift(summary)
+        raise typer.Exit(_drift_exit("Promotion drift", summary.alert))
+
+
+def _drift_exit(drift: str, alert: Alert | None) -> DriftExit:
+    """A check for `drift` as an exit code: whatever it found, it fails only when its alert wasn't delivered."""
+    if alert is not None and alert.error is not None:
+        logger.error("The %s alert was not delivered: %s.", drift, alert.error)
+        return DriftExit.INFRASTRUCTURE_ERROR
+    return DriftExit.CHECKED
 
 
 @db_app.command("upgrade")

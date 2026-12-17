@@ -18,7 +18,7 @@ from .domain.metrics import DriftConfig
 from .domain.suite import JudgeScorer, Provider, Variant
 from .exceptions import ConfigurationError
 from .repositories.run_history import RunHistory
-from .services import ProviderDrift, SuiteGate
+from .services import PromotionDrift, ProviderDrift, SuiteGate
 
 
 def make_retry_policy(settings: Settings, sleep: Sleep = asyncio.sleep) -> RetryPolicy:
@@ -138,6 +138,15 @@ def make_provider_drift(
         make_suite_gate(settings, transport=transport, sleep=sleep),
         notifier_for=lambda: make_notifier(settings, show_alert, transport=transport),
     )
+
+
+def make_promotion_drift(
+    settings: Settings,
+    show_alert: Callable[[str], None],
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> PromotionDrift:
+    """A check for Promotion drift, and the notifier its alerts go through."""
+    return PromotionDrift(notifier_for=lambda: make_notifier(settings, show_alert, transport=transport))
 
 
 def make_run_history(settings: Settings, sqlite_path: str | None = None) -> RunHistory:
