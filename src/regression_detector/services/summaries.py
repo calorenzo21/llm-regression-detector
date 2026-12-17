@@ -67,6 +67,8 @@ class GateReports:
     json: Path
     # None when there was no Baseline to compare with
     html: Path | None
+    # For the PR comment and the step summary
+    markdown: Path
 
 
 @dataclass(frozen=True)
@@ -95,7 +97,11 @@ class SuiteGateSummary:
         """The JSON report, and where the reports went and whether the Run was stored."""
         return {
             **gate_document(self.candidate, self.baseline, self.result),
-            "reports": {"json": str(self.reports.json), "html": str(self.reports.html) if self.reports.html else None},
+            "reports": {
+                "json": str(self.reports.json),
+                "html": str(self.reports.html) if self.reports.html else None,
+                "markdown": str(self.reports.markdown),
+            },
             "saved": self.saved,
         }
 

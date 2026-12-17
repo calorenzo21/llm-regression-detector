@@ -108,7 +108,8 @@ class TextOutput:
         if summary.promotion_required is not None:
             console.print(_promotion_required(summary), style="bold yellow")
             console.print()
-        console.print(f"Reports: {', '.join(str(path) for path in (summary.reports.html, summary.reports.json) if path)}")
+        reports = (summary.reports.html, summary.reports.json, summary.reports.markdown)
+        console.print(f"Reports: {', '.join(str(path) for path in reports if path)}")
         if summary.saved:
             console.print("Run saved to Run history.")
 

@@ -1,12 +1,12 @@
 """The self-contained HTML report of a Candidate run against its Baseline."""
 
-from collections.abc import Callable
 from datetime import UTC, datetime
 from html import escape
 
 from ..domain.baseline_gate import BaselineComparison
 from ..domain.models import CaseDiff, CaseOutcome, CaseResult, FigureDelta, FootprintDelta, GateStatus, RunDiff
 from ..domain.records import RunRecord
+from .figures import FIGURES, figure, mean
 
 _BANNER = {
     GateStatus.OK: ("✅ OK", "#1a7f37"),
@@ -214,14 +214,10 @@ def _judge_mean_row(diff: RunDiff, candidate: RunRecord) -> str:
     delta = diff.judge_mean_delta
     color = "#57606a" if not delta else "#cf222e" if delta < 0 else "#1a7f37"
     return (
-        f"<tr><td><b>Judge mean</b></td><td>{scored}</td><td>{_mean(diff.baseline_judge_mean)}</td>"
-        f"<td>{_mean(diff.candidate_judge_mean)}</td>"
+        f"<tr><td><b>Judge mean</b></td><td>{scored}</td><td>{mean(diff.baseline_judge_mean)}</td>"
+        f"<td>{mean(diff.candidate_judge_mean)}</td>"
         f"<td style='color:{color};font-weight:600'>{f'{delta:+.2f}' if delta is not None else 'unavailable'}</td></tr>"
     )
-
-
-def _mean(value: float | None) -> str:
-    return f"{value:.2f}" if value is not None else "unavailable"
 
 
 def _score_row(label: str, cases: int, baseline_accuracy: float, candidate_accuracy: float) -> str:
@@ -233,44 +229,15 @@ def _score_row(label: str, cases: int, baseline_accuracy: float, candidate_accur
     )
 
 
-def _milliseconds(value: float) -> str:
-    return f"{value:,.0f} ms"
-
-
-def _tokens(value: float) -> str:
-    return f"{value:,.0f}"
-
-
-def _usd(value: float) -> str:
-    return f"${value:.4f}"
-
-
-# Each Footprint figure, by its field: its label, and how to show a value of it
-_FIGURES: tuple[tuple[str, str, Callable[[float], str]], ...] = (
-    ("latency_p50_ms", "Latency p50", _milliseconds),
-    ("latency_p95_ms", "Latency p95", _milliseconds),
-    ("total_tokens", "Tokens", _tokens),
-    ("estimated_cost_usd", "Estimated cost", _usd),
-)
-
-
-def _figure(value: float | None, unit: Callable[[float], str], signed: bool = False) -> str:
-    """A Footprint figure in its unit, or "unavailable"; `signed` shows a delta's sign, + for none."""
-    if value is None:
-        return "unavailable"
-    sign = "-" if value < 0 else "+" if signed else ""
-    return sign + unit(abs(value))
-
-
 def _footprint_rows(footprint: FootprintDelta) -> str:
     rows = []
-    for name, label, unit in _FIGURES:
-        figure: FigureDelta = getattr(footprint, name)
-        delta = figure.delta
+    for name, label, unit in FIGURES:
+        value: FigureDelta = getattr(footprint, name)
+        delta = value.delta
         # Every figure is a cost: a rise is red
         color = "#57606a" if not delta else "#cf222e" if delta > 0 else "#1a7f37"
         rows.append(
-            f"<tr><td>{label}</td><td>{_figure(figure.baseline, unit)}</td><td>{_figure(figure.candidate, unit)}</td>"
-            f"<td style='color:{color};font-weight:600'>{_figure(delta, unit, signed=True)}</td></tr>"
+            f"<tr><td>{label}</td><td>{figure(value.baseline, unit)}</td><td>{figure(value.candidate, unit)}</td>"
+            f"<td style='color:{color};font-weight:600'>{figure(delta, unit, signed=True)}</td></tr>"
         )
     return "\n  ".join(rows)

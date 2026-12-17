@@ -317,7 +317,7 @@ def test_the_reports_go_to_the_output_directory(email_triage, ollama, gate, tmp_
 
     html = (tmp_path / "out" / "gate" / "email-triage.html").read_text()
     report = json.loads((tmp_path / "out" / "gate" / "email-triage.json").read_text())
-    assert "Reports: out/gate/email-triage.html, out/gate/email-triage.json" in result.stdout
+    assert "Reports: out/gate/email-triage.html, out/gate/email-triage.json, out/gate/email-triage.md" in result.stdout
     assert "Regressions (1)</h2>" in html
     assert "Category collapse in billing" in html
     # The candidate's summary of the regressed case; the Baseline file keeps none
@@ -364,7 +364,11 @@ def test_the_gate_reports_its_decision_as_json(email_triage, ollama, gate):
     assert document["candidate"]["categories"]["billing"] == {"cases": 2, "accuracy": 0.0}
     assert document["baseline"]["source_commit"] == "baseline-commit"
     assert "cases" not in document["baseline"]
-    assert document["reports"] == {"json": "reports/email-triage.json", "html": "reports/email-triage.html"}
+    assert document["reports"] == {
+        "json": "reports/email-triage.json",
+        "html": "reports/email-triage.html",
+        "markdown": "reports/email-triage.md",
+    }
     assert document["saved"] is True
 
 

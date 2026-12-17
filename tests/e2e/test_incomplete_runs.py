@@ -12,6 +12,7 @@ from .conftest import classify
 
 REPORT = Path("reports/email-triage.json")
 HTML_REPORT = Path("reports/email-triage.html")
+MARKDOWN_REPORT = Path("reports/email-triage.md")
 
 
 @pytest.fixture
@@ -70,6 +71,8 @@ def test_a_run_that_scored_no_case_leaves_no_report(email_triage, ollama, gate):
     assert "The Run stopped with 0 of 8 cases scored, so there is no gate decision. Nothing was kept." in result.stderr
     assert not REPORT.exists()
     assert not HTML_REPORT.exists()
+    # The previous gate's Markdown would claim its Gate status in the PR comment
+    assert not MARKDOWN_REPORT.exists()
 
 
 def test_run_history_keeps_the_scored_cases_as_an_incomplete_run(stalled, gate):

@@ -15,6 +15,7 @@ from ..domain.suite import JudgeScorer, Suite, Variant
 from ..exceptions import IncompleteRunError, InfrastructureError, UsageError
 from ..reporting.html import render_gate_report
 from ..reporting.json_report import gate_document
+from ..reporting.markdown import render_gate_markdown, render_incomplete_markdown
 from ..repositories.baseline_file import BASELINE_FILE, read_baseline
 from ..repositories.git import source_commit
 from ..repositories.reports import remove_reports, write_report
@@ -38,7 +39,7 @@ class SuiteGateRequest:
     suite: str
     # A variant.yaml to evaluate instead of the Suite's own
     variant: Path | None = None
-    # Where the HTML and JSON reports go
+    # Where the HTML, JSON and Markdown reports go
     out_dir: Path = Path("reports")
     # Evaluate the Variant the Baseline records instead of a variant.yaml's, as a check for Provider drift does
     baseline_variant: bool = False
@@ -167,8 +168,12 @@ def _baseline_variant(directory: Path, suite: Suite, baseline: RunRecord | Outda
 
 
 def _report_paths(out_dir: Path, suite: Suite) -> dict[str, Path]:
-    """Where a gate of `suite` writes its JSON and HTML reports."""
-    return {"json": out_dir / f"{suite.name}.json", "html": out_dir / f"{suite.name}.html"}
+    """Where a gate of `suite` writes its JSON, HTML and Markdown reports."""
+    return {
+        "json": out_dir / f"{suite.name}.json",
+        "html": out_dir / f"{suite.name}.html",
+        "markdown": out_dir / f"{suite.name}.md",
+    }
 
 
 def _keep_incomplete(
@@ -179,16 +184,18 @@ def _keep_incomplete(
     history: RunHistory | None,
     stopped_by: InfrastructureError,
 ) -> IncompleteRunError:
-    """Keep an Incomplete run in its JSON report, which claims no Gate status, and in `history` unless it is None, and
-    return the error that says so.
+    """Keep an Incomplete run in its JSON report, which claims no Gate status, and in `history` unless it is None,
+    explain it in the Markdown report, and return the error that says so.
 
     A Run that scored no case keeps nothing: it has no result to keep.
     """
     scored = f"The Run stopped with {len(candidate.cases)} of {len(suite.golden_dataset.cases)} cases scored"
     if not candidate.cases:
         return IncompleteRunError(f"{stopped_by}. {scored}, so there is no gate decision. Nothing was kept.")
+    paths = _report_paths(out_dir, suite)
     document = gate_document(candidate, None, GateResult())
-    json_path = write_report(_report_paths(out_dir, suite)["json"], json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    json_path = write_report(paths["json"], json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_report(paths["markdown"], render_incomplete_markdown(candidate, len(suite.golden_dataset.cases), str(stopped_by)))
     kept = f"{json_path} keeps it"
     if history is not None:
         history.save(candidate_run)
@@ -204,14 +211,15 @@ def _write_reports(
     baseline: RunRecord | None,
     result: GateResult,
 ) -> GateReports:
-    """The JSON report, always, and the HTML report when there is a Baseline to compare with."""
+    """The JSON and Markdown reports, always, and the HTML report when there is a Baseline to compare with."""
     paths = _report_paths(out_dir, suite)
     document = gate_document(candidate, baseline, result)
     json_path = write_report(paths["json"], json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    markdown_path = write_report(paths["markdown"], render_gate_markdown(candidate, baseline, result))
     html_path = None
     if baseline is not None and result.comparison is not None:
         emails = {case.id: case.email for case in suite.golden_dataset.cases}
         summaries = {case.case_id: case.predicted_summary for case in candidate_run.result_cases}
         html = render_gate_report(candidate, baseline, result.comparison, emails, summaries)
         html_path = write_report(paths["html"], html)
-    return GateReports(json=json_path, html=html_path)
+    return GateReports(json=json_path, html=html_path, markdown=markdown_path)
