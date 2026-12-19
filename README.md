@@ -308,7 +308,7 @@ uv run regression-detector promote email-triage --run /tmp/eval-report/email-tri
 | Workflow | Runs | What it does |
 |---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | on every pull request | lint, tests, a secret scan and the Docker image |
-| [`eval.yml`](.github/workflows/eval.yml) | on demand | the regression gate, with a sticky PR comment |
+| [`eval.yml`](.github/workflows/eval.yml) | on every pull request, and on demand | the regression gate, with a sticky PR comment |
 | [`promote-baseline.yml`](.github/workflows/promote-baseline.yml) | when a PR gets the `promote-baseline` label | Promotion by label |
 | [`nightly-drift.yml`](.github/workflows/nightly-drift.yml) | every night at 03:37 UTC, and on demand | Provider drift and Promotion drift on main |
 
@@ -323,17 +323,18 @@ Suite and carries the licence, and runs `history` through compose against Postgr
 
 ### The gate (`eval.yml`)
 
-The gate runs only on demand for now, with `workflow_dispatch`, because a Run takes 16-27 minutes on the runner's
-CPU. Start it on a branch, and it comments its report on that branch's open pull request:
+The gate runs on every pull request, whatever paths it touches, so its `eval` check always reports. A pull request
+that changes a Suite, a prompt, the LLM code, a dependency or the workflow itself waits 16-27 minutes for a Run on the
+runner's CPU; any other passes in seconds. The gate also runs on demand, with `workflow_dispatch`: start it on a
+branch, and it comments its report on that branch's open pull request:
 
 ```bash
 gh workflow run eval-regression-gate --ref <branch>
 ```
 
-- **Path filter.** The job diffs the branch with its base, `main` for a manual run. When no Suite, prompt, LLM code,
-  dependency or the workflow itself changed (`GATED_PATHS`), it passes with "No evaluation needed". A fork's pull
-  request gets no secrets, so it skips with a notice. The `pull_request` trigger is in the file, commented out, ready
-  to gate every pull request. It has no `paths` filter because a required check that never reports would leave a
+- **Path filter.** The job diffs the branch with its base, `main` for a manual run. When none of those paths changed
+  (`GATED_PATHS`), it passes with "No evaluation needed". A fork's pull request gets no secrets, so it skips with a
+  notice. The `pull_request` trigger has no `paths` filter because a required check that never reports would leave a
   pull request pending forever, so the filter runs inside the job.
 - **The Run.** It pulls the Ollama models that `variant.yaml` and `suite.yaml` name, and runs
   `gate email-triage --no-history --verbose`: the runner keeps no state, so the Run goes to no Run history.

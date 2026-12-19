@@ -5,11 +5,11 @@
 # 2 usage error, 3 Promotion required and 4 infrastructure error fail it.
 # Lint and tests run separately in ci.yml, on every PR.
 #
-# On demand for now: a Run takes 16-27 minutes on the runner's CPU, too long
-# to wait for on every PR. Start it on a branch with
+# On every PR, and on demand. A PR that changes nothing in GATED_PATHS passes
+# in seconds with "No evaluation needed"; one that does waits 16-27 minutes
+# for a Run on the runner's CPU. Start a run by hand on a branch with
 #   gh workflow run eval-regression-gate --ref <branch>
-# and its report is commented on that branch's open PR. To gate every PR,
-# uncomment the pull_request trigger below.
+# and its report is commented on that branch's open PR.
 #
 # Runtime note: the models run on the runner's CPU (no GPU), ~25-35 s a call.
 # With qwen2.5:7b and email-triage's single repeat a Run makes 40 calls, and
@@ -25,7 +25,7 @@ on:
   # that touches none of them, and a required check that never reports leaves
   # that PR pending forever. Filtered inside the job, the check always reports:
   # it passes with "no evaluation needed" when nothing the gate evaluates changed.
-  # pull_request:
+  pull_request:
 
 permissions:
   contents: read
