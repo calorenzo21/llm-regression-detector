@@ -48,6 +48,9 @@ that changes only through Promotion, and CI that gates, promotes and watches for
   for secrets and the Docker image on every PR, and a Makefile with `setup`, `lint`, `format`, `typecheck` and `test`.
   (#36, #37, #45, #51, #68)
 - The MIT licence, declared in the package's metadata and shipped in the Docker image. (#68)
+- A ruleset on `main`, kept in `.github/rulesets/protect-main.json`: a change merges only through a PR whose lint,
+  tests, secrets, image and eval checks pass, with no approval required and no bypass, and `main` can't be
+  force-pushed or deleted. (#78, #79)
 - Typed settings in groups (`LLM__`, `JUDGE__`, `DB__`, `SLACK__`), with LLM timeouts and concurrency, and a
   `.env.example` that explains each one. (#39, #52)
 - `scripts/compare_golden_labels.py`, which checks that a rewritten Golden dataset keeps every case's labels. (#63)
