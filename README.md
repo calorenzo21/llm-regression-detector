@@ -15,9 +15,10 @@ that reads only the overall number would have approved it. This one blocks it as
 
 ## See it block a pull request
 
-**Demo PR: TODO(#30): add the link.** It changes only `suites/email-triage/variant.yaml`, pointing it at a degraded
-prompt. CI's gate blocks it with a critical Gate status, and its sticky comment lists the Signals that triggered. It
-is never merged.
+**Demo PR: [#82](https://github.com/calorenzo21/llm-regression-detector/pull/82).** It changes only `email-triage`'s
+Variant, pointing it at a one-line prompt. CI's gate blocks it with a critical Gate status: overall accuracy drops 10
+points, and `general` drops 40 in a Category collapse. Its sticky comment lists the Signals that triggered, and main's
+ruleset keeps it from merging. It is never merged.
 
 ## How it works
 
