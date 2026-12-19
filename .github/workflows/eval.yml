@@ -6,7 +6,7 @@
 # Lint and tests run separately in ci.yml, on every PR.
 #
 # On every PR, and on demand. A PR that changes nothing in GATED_PATHS passes
-# in seconds with "No evaluation needed"; one that does waits 18-35 minutes
+# in seconds with "No evaluation needed"; one that does waits 14-35 minutes
 # for the job: Ollama's setup, then a Run on the runner's CPU. Start a run by
 # hand on a branch with
 #   gh workflow run eval-regression-gate --ref <branch>

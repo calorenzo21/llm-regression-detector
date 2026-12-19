@@ -17,7 +17,7 @@
 # infrastructure error, or an alert Slack didn't take).
 #
 # Once a night and on manual dispatch, never on a PR, where the gate already
-# runs: the job takes 18-35 min, Ollama's setup and a Run on the runner's CPU.
+# runs: the job takes 14-35 min, Ollama's setup and a Run on the runner's CPU.
 # Start it with
 #   gh workflow run nightly-drift --ref main
 #

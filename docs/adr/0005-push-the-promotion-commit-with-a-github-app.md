@@ -12,6 +12,6 @@ The `promote-baseline` label makes CI commit the PR's Candidate run to the PR br
 
 The owner creates the App once and stores its ID in the `PROMOTE_APP_ID` variable and its private key in the `PROMOTE_APP_PRIVATE_KEY` secret; the README's CI section has the steps. Like any secret, the key is readable by the workflows of any branch pushed to this repo, but a token it mints lasts an hour and reaches only this repo's contents.
 
-Every promotion runs the checks again on the new head. Once the gate runs on every PR, that includes another gate job of 18-35 minutes, whose Run is gated against the Baseline just promoted from the same Variant.
+Every promotion runs the checks again on the new head. Once the gate runs on every PR, that includes another gate job of 14-35 minutes, whose Run is gated against the Baseline just promoted from the same Variant.
 
 The label's workflow runs on `pull_request`, so it runs the workflow of the PR's own branch and never runs a fork's code with a write token. A fork's PR gets a read-only token and no secrets, so it can't be promoted: the job fails saying so.

@@ -345,7 +345,7 @@ Suite and carries the licence, and runs `history` through compose against Postgr
 
 The gate runs on every pull request, whatever paths it touches, so its `eval` check always reports. A pull request
 that changes a Suite, a prompt, the LLM code, a dependency, the workflow itself or the action that sets Ollama up
-(`.github/actions/ollama`) waits 18-35 minutes for the job: Ollama's setup, then a Run on the runner's CPU. Any other
+(`.github/actions/ollama`) waits 14-35 minutes for the job: Ollama's setup, then a Run on the runner's CPU. Any other
 passes in seconds. The gate also runs on demand, with `workflow_dispatch`: start it on a branch, and it comments its
 report on that branch's open pull request:
 
