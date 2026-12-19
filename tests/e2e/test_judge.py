@@ -138,8 +138,9 @@ def test_the_gate_names_the_judge_it_grades_with(email_triage, ollama, anthropic
 
 
 def test_a_judge_that_keeps_failing_stops_the_run_with_no_gate_decision(email_triage, ollama, anthropic, gate, monkeypatch):
-    # One call in flight at a time, so the cases take turns: the last case is the last the Judge grades, and every other
-    # case is scored before its verdict fails, however long the calls take
+    # One of the Variant's calls and one of the Judge's in flight at a time, each taken in the order the cases ask for it,
+    # so the last case is the last the Judge grades and every other case is scored before its verdict fails, however long
+    # the calls take
     monkeypatch.setenv("LLM__CONCURRENCY", "1")
     monkeypatch.setenv("JUDGE__CONCURRENCY", "1")
     email_triage.judged_by()
