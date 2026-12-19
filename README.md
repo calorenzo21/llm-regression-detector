@@ -1,361 +1,168 @@
-# Model Regression Detection System
+# LLM Regression Detector
 
-Pipeline estilo CI/CD que evalúa un feature LLM (clasificador de emails de soporte)
-contra un golden dataset verificado a mano en cada cambio de prompt o modelo,
-compara caso a caso contra su Baseline commiteado, y bloquea el merge cuando detecta una
-regresión crítica — incluso cuando el accuracy global *mejora*.
+A regression gate for LLM features, run as a CLI in CI. It scores every prompt or model change against a
+hand-labeled Golden dataset, compares the result case by case with the last approved Run (the Baseline), and blocks
+the merge when something regressed, even when overall accuracy went up.
 
-**El hallazgo que define el diseño:** en nuestro demo, una "optimización" del prompt
-subió el accuracy global +2.5 pts… mientras hundía la categoría `general` 40 puntos
-y rompía 2 casos que funcionaban. Un gate que solo mira el número global habría
-aprobado ese deploy. Este no.
+The reference Suite, `email-triage`, sorts customer support emails into four categories and summarizes each one. It
+runs on local models through [Ollama](https://ollama.com), so neither CI nor a local Run needs an API key. A Variant or
+a Judge can also run on Claude through the Anthropic API.
 
-```
-suites/<suite>/variant.yaml ┐
-suites/<suite>/prompts      ├─> gate ──> Candidate run ──┐
-suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> Gate status ──> reportes HTML + JSON + Markdown
-                                                         │            (ok/warn/critical) + exit code (gate de CI)
-                       suites/<suite>/baseline.json ─────┘
-                                     ▲
-                                     └── promote --run reports/<suite>.json (lo único que lo escribe;
-                                         en un PR, lo corre el label promote-baseline)
-```
+**Why case by case:** during development, on the first version of this Suite, a prompt change raised overall accuracy
+by 2.5 points while the `general` category fell 40 points, with 2 Regressions hidden behind 3 Improvements. A gate
+that reads only the overall number would have approved it. This one blocks it as a Category collapse
+([ADR-0004](docs/adr/0004-block-even-when-overall-accuracy-rises.md)).
+
+## See it block a pull request
+
+**Demo PR: TODO(#30): add the link.** It changes only `suites/email-triage/variant.yaml`, pointing it at a degraded
+prompt. CI's gate blocks it with a critical Gate status, and its sticky comment lists the Signals that triggered. It
+is never merged.
+
+## How it works
+
+1. A pull request changes the **Variant**: the prompt, provider, model and parameters in
+   `suites/email-triage/variant.yaml`.
+2. `regression-detector gate email-triage` runs that Variant over the Golden dataset as a **Candidate run**. Each case
+   runs `repeats` times, and each repeat is a **Vote** for a category. The **Judge**, an LLM with a rubric, grades
+   each case's summary from 1 to 5.
+3. The gate diffs the Candidate run with the committed **Baseline**, `suites/email-triage/baseline.json`, case by case
+   and category by category, and decides a **Gate status**: ok, warning or critical.
+4. It writes a Markdown report (the PR comment), an HTML report (every case in detail) and a JSON report (the Run
+   file), stores the Run in Run history, and exits with a code CI acts on.
+5. A pull request that changes the Variant needs **Promotion**: the `promote-baseline` label makes CI commit the
+   Candidate run as the new `baseline.json`, so the Variant and its Baseline are reviewed and merged together
+   ([ADR-0002](docs/adr/0002-baselines-live-in-the-repo.md)).
+6. A nightly job on main looks for drift that no single pull request shows: **Provider drift**, an unchanged Variant
+   whose results change, and **Promotion drift**, a decline across successive Baselines. Drift alerts but never blocks.
+
+[GLOSSARY.md](GLOSSARY.md) defines the terms in bold, and the code, the reports and this README use them with exactly
+those meanings.
+
+## How the gate decides
+
+A **Signal** is a gate rule that a comparison triggered. The Gate status is the most severe status its Signals raise,
+or ok when none triggers. Each Suite sets its thresholds in `suite.yaml`; these are the defaults, which `email-triage`
+uses:
+
+| Signal | Warning | Critical |
+|---|---|---|
+| Overall accuracy drop | more than `warning: 3` points | more than `critical: 8` points |
+| Category collapse: one category's accuracy drop | | more than `category_collapse: 25` points, even when overall accuracy rises |
+| Regressions: cases that passed in the Baseline and fail now | any, even when the net delta is positive | |
+| Judge mean drop, on its 1-5 scale | `judge_mean_warning: 0.3` or more | `judge_mean_critical: 0.6` or more, even when every case passes |
+
+- **Resolution.** With 40 cases, one case is 2.5 points of overall accuracy. `general` has 5 cases, so one case is 20
+  points there, which is why a Category collapse takes more than one.
+- **Repeats and Flaky cases.** Hosted models aren't deterministic even at temperature 0, so every Run, Baselines
+  included, can run each case several times ([ADR-0003](docs/adr/0003-repeat-cases-and-tolerate-flaky-regressions.md)).
+  A case predicts the category most of its Votes chose, and a case with no majority fails. A case whose repeats
+  disagree is a **Flaky case**. A Regression on a Flaky case in either Run can raise the Gate status to warning, never
+  to critical: when an overall drop or a Category collapse passes its critical threshold only through Flaky cases, it
+  warns instead, and the report says so. `repeats` defaults to 3; `email-triage` declares 1, because its Ollama
+  Variant at temperature 0 answers the same every time and each repeat adds 40 calls on CI's CPU.
+- **The Judge.** The category is scored by exact match, but a summary has no exact answer, so the Judge grades it
+  against the expected one. It grades one summary per case and Run: that of the first repeat that voted for the
+  case's majority category. A case with no majority, or whose grade doesn't parse, stays unscored, and the **Judge
+  mean** is taken over the scored cases. `email-triage`'s Judge runs on another model than its Variant, so no model
+  grades its own wording.
+- **Invalid votes.** An answer that doesn't parse, names a category the Suite doesn't declare, or is a refusal is an
+  Invalid vote: it counts against its case, and the Run goes on. The gate lists the cases that got one.
+- **Footprint.** Latency p50 and p95, total tokens and the Estimated cost are reported against the Baseline's, and never
+  change the Gate status. The Estimated cost comes from the `price` in `variant.yaml`.
+- **Promotion required.** There is nothing to gate against when the Suite has no Baseline, when `baseline.json` has a
+  schema this version doesn't read, or when the Baseline is of another **Suite version** (its Golden dataset or Scorers
+  changed). A Candidate run of another **Variant fingerprint** than the Baseline's is compared, but it can't pass until
+  it is promoted, unless it is critical.
+- **Provider failures.** Timeouts, dropped connections and HTTP 408, 429 and 5xx are retried with exponential backoff
+  and jitter, and a `Retry-After` from the provider replaces the backoff. When the retries run out, the Run stops with
+  no gate decision: what it scored is kept as an **Incomplete run**, in `reports/<suite>.json` and in Run history,
+  and `reports/<suite>.md` says what stopped it. `promote` refuses it.
+
+### Exit codes
+
+CI acts on the exit code alone.
+
+| Exit | `gate` | `promote` | `drift provider`, `drift promotion` |
+|---|---|---|---|
+| 0 | ok or warning: passes | promoted | checked, whatever it found: drift never blocks |
+| 1 | critical: the merge is blocked | refused: an Incomplete run, a Stale run, a Run of another Variant than `variant.yaml`'s, or a critical one | |
+| 2 | usage error: bad arguments, settings or Suite files | usage error: a bad Run file, Suite or settings | usage error, including a Baseline that isn't comparable (`provider`) or a shallow clone (`promotion`) |
+| 3 | Promotion required | | |
+| 4 | infrastructure error: no gate decision | the Baseline file couldn't be written, or the command crashed | infrastructure error, or an alert Slack didn't take |
+
+Critical takes precedence over Promotion required. `history` and `db upgrade` exit 1 on an error and 2 on bad
+arguments. Every command takes `--format json`, which leaves only JSON on stdout, and `--verbose`; logs always go to
+stderr.
 
 ## Quickstart
 
-Requisitos: [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com) con los modelos de email-triage
-descargados: el de su Variant y el de su Judge (`ollama pull qwen2.5:7b && ollama pull llama3.2:3b`).
-Una Variant o un Judge con `provider: anthropic` corren en el API de Anthropic y necesitan la key en
-`LLM__ANTHROPIC_API_KEY`.
+Clone the repo, and run every command from its root:
 
 ```bash
-make setup                                                     # dependencias en Python 3.12 + git hooks
-make help                                                      # lint, format, typecheck, test
-make test                                                      # unit, integración y CLI end-to-end, con cobertura (falla bajo 85%)
-uv run regression-detector db upgrade                          # crea o migra el historial de runs
-uv run regression-detector gate email-triage                   # gate de la Suite contra su Baseline
-uv run regression-detector promote email-triage --run reports/email-triage.json   # ese Run pasa a ser el Baseline
-uv run regression-detector history                             # runs guardados
-uv run regression-detector drift promotion email-triage        # tendencia de los Baselines (Promotion drift)
+git clone https://github.com/calorenzo21/llm-regression-detector.git
+cd llm-regression-detector
 ```
 
-Comandos: `gate` (gate de CI) · `promote` · `history` · `drift provider` (Provider drift) · `drift promotion`
-(Promotion drift) · `db upgrade`.
-Todos aceptan `--format json`, que deja en stdout solo el JSON del resultado, y `--verbose`,
-que sube el nivel del log de diagnóstico, siempre en stderr.
+### Local, with Ollama
 
-El historial de runs vive en SQLite por defecto (`results/eval.db`); con
-`DB__URL=postgresql+psycopg://usuario:clave@host:5432/base` pasa a Postgres sin tocar
-código. `gate`, `drift provider` y `history` se niegan a usar una base sin
-migrar y nombran `db upgrade` (con `--no-history`, `gate` y `drift provider` no la tocan). Los tests de Postgres levantan un contenedor con
-testcontainers: sin Docker se saltan en local (en CI siempre corren). Con Colima,
-exporta `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
-Códigos de salida de `gate`: `0` ok/warning · `1` crítico (bloquea merge) · `2` error de uso · `3` Promotion
-requerida · `4` error de infraestructura, como un proveedor que sigue fallando tras los reintentos (sin decisión
-del gate). `promote`: `0` promovido · `1` rechazado (Run incompleto, crítico, de otra versión de la Suite o de otra
-Variant) · `2` error de uso · `4` no pudo escribir el Baseline o error inesperado. `drift provider`: `0` con
-cualquier Gate status, porque el drift nunca bloquea · `2` error de uso (sin Baseline comparable, o con el prompt
-cambiado desde él) · `4` error de infraestructura, Incomplete run incluido, o una alerta que Slack no aceptó.
-`drift promotion`: `0` con cualquier tendencia · `2` error de uso (fuera de un repo git, o en un clon shallow,
-cuyo historial está cortado) · `4` una alerta que Slack no aceptó o un error inesperado.
-
-## Cómo cambiar el Baseline (Promotion)
-
-El Baseline de cada Suite es `suites/<suite>/baseline.json`, commiteado (ADR-0002), y solo lo
-escribe `promote`:
-
-1. `gate email-triage` evalúa la Variant de `variant.yaml` y escribe su JSON en `reports/email-triage.json`.
-2. `promote email-triage --run reports/email-triage.json` convierte ese Candidate run en el Baseline.
-   Rechaza un Incomplete run, al que un fallo del proveedor dejó sin decisión del gate; un Run crítico (la
-   Promotion no se salta el gate); uno stale, cuya Suite version
-   ya no es la actual (cambió el Golden dataset o los Scorers, el Judge incluido, desde que corrió): hay que volver
-   a gatear;
-   y uno de otra Variant que la declarada en `variant.yaml` (por ejemplo, de `gate --variant`), para que
-   el Baseline describa siempre la Variant que shipea main.
-3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
-
-En un PR, el label `promote-baseline` hace los tres pasos en CI: promueve el Run que el gate registró para el
-commit head del PR y commitea `baseline.json` en la rama del PR (ver `promote-baseline.yml` en CI/CD).
-
-Conviene que el Baseline de email-triage salga de un Run de CI, como el que promueve el label, para que el
-Footprint del comentario del PR compare latencias en el mismo hardware (en local salen ~30 s más bajas por llamada).
-El actual salió de un Run local, el que añadió el Judge, así que hasta que se re-promueva desde CI el Footprint
-muestra la CPU del runner como latencia de más; la latencia no es una Signal, y la decisión del gate no cambia. Para
-promover a mano un Run de CI, descarga el artifact `eval-report` del job y pásale su JSON a `promote`:
+You need [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com). uv installs Python 3.12 if you don't have
+it.
 
 ```bash
-gh run download <run-id> -n eval-report -D /tmp/eval-report
-uv run regression-detector promote email-triage --run /tmp/eval-report/email-triage.json
+uv sync                                                  # Python 3.12 and the locked dependencies
+ollama pull qwen2.5:7b                                   # the Variant's model
+ollama pull llama3.2:3b                                  # the Judge's model
+uv run regression-detector db upgrade                    # creates Run history in results/eval.db
+uv run regression-detector gate email-triage             # gates variant.yaml against baseline.json
+uv run regression-detector history                       # the stored Runs
+uv run regression-detector drift promotion email-triage  # the trend of the Baselines in git
 ```
 
-`baseline.json` lleva la versión de su schema. Un Baseline de otro schema (por ejemplo, uno promovido
-antes de los repeats) no se compara: `gate` sale con `3` hasta que se promueve un Run nuevo. Los campos opcionales
-no cambian el schema: un Baseline sin scores del Judge se lee sin media del Judge.
+`gate` prints the Candidate run against its Baseline: accuracy by category, the Judge mean, the Footprint,
+Regressions, Improvements and Flaky cases, then the Gate status and its Signals. It writes
+`reports/email-triage.{md,html,json}` and exits 0 for ok or warning. A Run of the 40 cases and their Judge calls takes
+about 50 seconds on an Apple M5 Pro.
 
-## Cómo añadir casos al golden dataset
+A local Run can differ from CI's: at temperature 0 the same model can still answer differently on different hardware.
+On the same commit, a local Run scored 92.50% and CI's 90.00%, so a gate on your machine may list Regressions or
+Improvements against a Baseline promoted from CI.
 
-1. Añade una línea a `suites/email-triage/golden_dataset.jsonl` (un JSON por línea, campos de `DatasetCase`).
-2. Las **etiquetas las decide un humano** — los emails pueden redactarse con LLM, pero
-   la categoría esperada es una decisión de política del producto (los casos límite
-   no tienen respuesta "objetiva": tienen la respuesta que TU routing necesita).
-3. El `expected_difficulty` estratifica el reporte; `notes` documenta por qué el caso existe.
-4. El dataset forma parte de la **Suite version** (hash de contenido). Tras cambiarlo, el
-   Baseline deja de ser comparable (no se puede diffear contra otro examen): `gate` sale con
-   `3` hasta que se promueve un Run nuevo (ver Promotion arriba).
+### With Anthropic
 
-## Repeats y Flaky cases
+A Variant or a Judge with `provider: anthropic` runs on the Anthropic API and needs `LLM__ANTHROPIC_API_KEY`. To gate
+Claude Haiku 5.5 against the same Baseline without changing the committed Variant, write a second Variant file and
+pass it with `--variant`:
 
-Los modelos alojados no son deterministas ni con `temperature=0`: una sola ejecución puede voltear un caso
-sin que nada haya cambiado. Por eso cada Run, Baselines incluidos, ejecuta cada caso varias veces (ADR-0003).
-Cada repeat es un voto; la categoría del caso es la que vota la mayoría, y un caso sin mayoría falla.
-
-Un caso cuyos repeats no coinciden es un **Flaky case**. El texto, el JSON, el HTML y el comentario del PR
-lo listan con sus votos en el Baseline y en el Candidate run, para que la inestabilidad se vea en vez de
-promediarse. Una regresión en un Flaky case puede subir el Gate status a WARNING, nunca a CRITICAL (ver umbrales).
-
-`repeats` va en el `suite.yaml` (default 3) y no cambia la Suite version: cambiarlo no pide Promotion.
-email-triage declara 1: su Variant de Ollama a `temperature=0` responde siempre igual, y en el CPU del runner de
-CI cada repeat suma ~20 min. Una Variant no determinista, como una de un API alojada, necesita 3.
-Los casos corren en paralelo, con como mucho `LLM__CONCURRENCY` llamadas en vuelo (default 8), contando
-cada repeat; el orden de los casos en los reportes es siempre el del Golden dataset.
-
-## El Judge
-
-La categoría se puntúa con match exacto, pero el resumen no tiene igualdad exacta: un LLM con rúbrica, el **Judge**,
-lo puntúa de 1 a 5 contra el resumen de referencia. Es un Scorer de la Suite, declarado en su `suite.yaml` con su
-rúbrica, su provider y su modelo (por defecto `anthropic` y `claude-sonnet-5-5`):
-
-```yaml
-scorers:
-  category: exact-match
-  judge:
-    provider: ollama
-    model: llama3.2:3b
-    rubric: |
-      Eres un evaluador estricto de resúmenes...
-```
-
-email-triage lo declara en Ollama mientras CI no tenga una key de Anthropic: `llama3.2:3b` es de otra familia que el
-`qwen2.5:7b` de su Variant y cabe en el CPU del runner.
-
-- **Forma parte de la Suite version.** Cambiar la rúbrica, el provider o el modelo cambia lo que se mide: los scores
-  de otro Judge no se comparan con los del Baseline, y `gate` sale con `3` hasta que se promueve un Run nuevo. Un
-  Judge en otro modelo que el de la Variant evita que el modelo puntúe sus propios resúmenes (self-preference).
-- **Corre en cada Run** de una Suite que lo declara, sin flag. Una Suite sin `judge` no tiene Judge.
-- **Una llamada por caso y Run**, sobre el resumen del primer repeat que votó la categoría de la mayoría. Un caso sin
-  mayoría no tiene ese resumen y queda sin puntuar, igual que uno cuyo veredicto no parsea; el log avisa (WARNING) de
-  cada uno. La **media del Judge** se toma sobre los casos puntuados.
-- Una caída de la media de `judge_mean_warning` o más (0.3 en la escala 1-5) marca WARNING, y de
-  `judge_mean_critical` o más (0.6) bloquea, aunque todos los casos pasen (ver umbrales).
-- `JUDGE__TIMEOUT_SECONDS` y `JUDGE__CONCURRENCY` son sus únicos ajustes de entorno: cuánto puede tardar una llamada
-  y cuántas tiene en vuelo, aparte de las de la Variant. Reintenta como la Variant, y si agota los reintentos el Run
-  para sin decisión, como cualquier fallo del proveedor.
-
-La media del Judge y su delta contra el Baseline salen en el texto, el JSON y el HTML; cada caso guarda su score en
-`baseline.json` y en el historial, donde `history` muestra la media de cada Run.
-
-## Fallos del proveedor y votos inválidos
-
-Ningún fallo del proveedor produce un veredicto falso: o el caso recibe su voto, o el gate no decide.
-
-- **Una respuesta que no vale es un Invalid vote.** Si no parsea en el schema, nombra una categoría que la Suite
-  no declara, o el modelo se niega a responder, el repeat vota "ninguna categoría": cuenta en contra del caso y el
-  Run sigue. Conserva la latencia y los tokens de su llamada, así que el Footprint no pierde datos. El texto, el
-  JSON y el HTML listan los casos con votos inválidos, y el log avisa (WARNING) de por qué es inválido cada uno.
-- **Lo que puede pasar se reintenta.** Un timeout, una conexión cortada y un HTTP 408, 429 o 5xx se reintentan
-  hasta `LLM__MAX_RETRIES` veces (default 3), con un backoff que empieza en `LLM__RETRY_BASE_DELAY_SECONDS`
-  (default 1) y se dobla hasta `LLM__RETRY_MAX_DELAY_SECONDS` (default 60), la mitad al azar para que las llamadas
-  que fallaron juntas no reintenten juntas. Un `Retry-After` del proveedor sustituye al backoff y se espera exacto;
-  si pide más que el tope, se deja de reintentar. Lo demás (un 404, una key rechazada) no se reintenta. Vale para
-  los dos adaptadores y para el Judge.
-- **Si los reintentos se agotan, el Run para sin decisión.** `gate` sale con `4` y dice cuántos casos llegó a
-  puntuar. Esos casos quedan como **Incomplete run** en `reports/<suite>.json` (sin Gate status ni HTML) y en el
-  historial, y `reports/<suite>.md` explica que no hubo decisión y qué la paró; `history` lo marca y `promote`
-  lo rechaza. Un Run que no puntuó ningún caso no guarda nada. `gate` borra sus reportes
-  anteriores antes de la primera llamada, para que ninguno de un gate previo afirme un Gate status tras un `4`.
-- Una respuesta de Anthropic cortada por el `MAX_TOKENS` del adaptador para el Run: es un límite de
-  configuración, no la calidad de la Variant.
-
-## Cómo ajustar los umbrales
-
-En `thresholds` del `suite.yaml` de cada Suite: los de accuracy en puntos porcentuales, y se disparan al pasarlos;
-los del Judge en la escala 1-5, y se disparan al alcanzarlos. Cambiarlos no cambia la Suite version, así que el
-Baseline sigue siendo comparable:
-
-| Umbral | Default | Significado |
-|---|---|---|
-| `warning` | 3 | caída global que marca WARNING |
-| `critical` | 8 | caída global que marca CRITICAL |
-| `category_collapse` | 25 | caída de UNA categoría que es CRITICAL aunque el global suba |
-| `judge_mean_warning` | 0.3 | caída de la media del Judge que marca WARNING |
-| `judge_mean_critical` | 0.6 | caída de la media del Judge que es CRITICAL aunque todos los casos pasen |
-
-El Promotion drift se configura en el bloque `promotion_drift` del mismo `suite.yaml` (ver abajo), que
-tampoco cambia la Suite version.
-
-Además: **cualquier** regresión individual marca al menos WARNING (churn), aunque el
-neto sea positivo. Con 40 casos, 1 caso = 2.5 pts — el tamaño del dataset define la
-resolución de la métrica.
-
-Las regresiones en Flaky cases nunca bloquean: si una caída global o un Category collapse pasa su
-umbral crítico solo por ellas, la señal mantiene su valor y su umbral pero marca WARNING, y lo dice. La caída de la
-media del Judge no depende de las regresiones, así que los Flaky cases no la suavizan.
-
-## Promotion drift
-
-Cada Promotion pasa el gate, pero una serie de Promotions que pierden 2.5 pts cada una no la para ninguna:
-eso es **Promotion drift**. `drift promotion email-triage` lee los Baselines del historial git de
-`suites/email-triage/baseline.json` (un Baseline por cada commit que lo cambió, siguiendo los primeros padres:
-en main, uno por PR mergeado) y mide cuánto cayó el accuracy del más antiguo al más nuevo de la ventana
-(ADR-0006):
-
-```yaml
-promotion_drift:
-  window: 7       # los últimos 7 Baselines, el actual incluido
-  threshold: 8    # una caída de más de 8 pts entre ellos es Promotion drift
-```
-
-La tendencia solo compara Baselines de la misma Suite version: arranca de nuevo cuando cambia el Golden dataset o
-los Scorers. Con menos de dos Baselines no hay tendencia, y el comando dice por qué. El umbral por defecto es el
-crítico del gate, así que ninguna Promotion que pasó el gate es drift por sí sola. Necesita el historial entero:
-en un clon shallow sale con `2` y pide `fetch-depth: 0`. Como `drift provider`, avisa a Slack (o a la consola),
-nunca bloquea, y escribe la tendencia en `reports/<suite>.promotion-drift.md`.
-
-## Latencia, tokens y coste (Footprint)
-
-Cada Run guarda la latencia y los tokens de cada llamada, y cada repeat de un caso es una llamada.
-`gate` muestra su **Footprint** (latencia
-p50/p95, tokens totales y coste estimado) en texto, JSON y HTML, con su delta contra el del Baseline.
-El Footprint **nunca cambia el Gate status**: informa, no bloquea.
-
-El coste estimado sale del `price` del `variant.yaml`, en USD por millón de tokens de entrada y de salida.
-Queda fuera del Variant fingerprint, así que cambiar solo el precio no pide Promotion:
-
-```yaml
+```bash
+cat > suites/email-triage/variant.haiku.yaml <<'EOF'
+prompt: prompts/classifier_v1.yaml
+provider: anthropic
+model: claude-haiku-5-5
 price:
-  input_usd_per_mtok: 0     # Ollama local no cobra por token
-  output_usd_per_mtok: 0
+  input_usd_per_mtok: 0.10
+  output_usd_per_mtok: 0.50
+EOF
+export LLM__ANTHROPIC_API_KEY=<your key>                 # or put it in .env, which git ignores
+uv run regression-detector gate email-triage --variant suites/email-triage/variant.haiku.yaml
 ```
 
-Sin `price`, o si alguna llamada no informó sus tokens, el coste sale `unavailable`.
+- The prompt path is relative to the Variant file. An Anthropic Variant takes no `parameters`, because the Messages
+  API rejects sampling parameters such as temperature.
+- The price is Claude Haiku 5.5's standard API price, in USD per million tokens, for prompts up to 100K tokens. It
+  only feeds the Estimated cost.
+- The Judge stays on Ollama, as `suite.yaml` declares, so `llama3.2:3b` is still needed. Changing the Judge would
+  change the Suite version.
+- The Run is of another Variant than the Baseline's, so the gate compares the two and exits 3, Promotion required,
+  unless the Run is critical. `promote` refuses it, because only a Run of the Variant in `variant.yaml` becomes the
+  Baseline. To ship Haiku, change `variant.yaml` itself in a pull request.
+- A hosted model isn't deterministic: a Suite gating one should run each case 3 times (`repeats: 3` in `suite.yaml`).
 
-## Decisiones de arquitectura (con su porqué)
+### With Docker
 
-- **Prompts en YAML versionados por hash + versión declarada.** El campo `version` es
-  legible pero se puede olvidar (nos pasó: cambiamos el prompt y el sistema reportó
-  "v1 → v1"). El hash no puede mentir: el Variant fingerprint hashea el contenido del
-  prompt, no su nombre de archivo ni su `version`.
-- **Golden dataset en JSONL (git) / resultados en una base SQL (SQLite gitignored o
-  Postgres).** Lo escrito a mano se revisa en PRs y quiere diffs limpios; lo generado
-  se consulta y compara. El esquema evoluciona con migraciones de Alembic.
-  El accuracy nunca se almacena: se deriva de los resultados (una sola fuente de verdad).
-- **Cada caso se repite y vota (ADR-0003).** Con Ollama local y `temperature=0`, tres runs
-  idénticos daban ruido cero; las APIs alojadas no lo garantizan, y un gate que bloquea por ruido
-  acaba saltándose. El voto mayoritario absorbe el ruido, y los Flaky cases avisan sin bloquear.
-- **Runner puro / persistencia aparte.** Un run se guarda en una transacción (una sesión por
-  operación). Uno que un fallo del proveedor detuvo se guarda marcado como incompleto, con los casos que
-  llegó a puntuar, y nunca se gatea ni se promueve: sin runs a medias que envenenen el diff. Testeable sin BD.
-- **Una sola interfaz para el LLM (`LLMClient` en `clients/llm/`).** Clasificador y judge
-  comparten mecánica (schema de salida, métricas de llamada, reintentos); cambiar de proveedor es un
-  adaptador nuevo. Todos los clientes se construyen en `composition.py` a partir de la
-  configuración tipada de `config.py`, con un transporte HTTP que los tests sustituyen.
-- **LLM-as-judge solo para lo difuso.** La categoría se puntúa con match exacto; el
-  resumen (donde no existe igualdad exacta) con rúbrica 1-5. El Judge es un Scorer de la
-  Suite, con su provider y su modelo en `suite.yaml`, así que entra en la Suite version: un
-  Judge distinto nunca mezcla sus scores con los del Baseline. Corre en otro modelo que la
-  Variant (self-preference bias).
-- **Promotion drift sobre los Baselines de git (ADR-0006).** Una serie de Promotions pequeñas puede
-  degradar la Suite sin que ningún diff individual lo dispare; los Baselines del historial de `baseline.json`
-  son lo único aprobado y mergeado, así que la tendencia se mide sobre ellos y no sobre el historial de runs.
-
-## Estructura
-
-```
-src/regression_detector/
-├── domain/          reglas del gate, sin I/O: modelos, métricas, diff, política de Gate status
-├── services/        casos de uso: evaluar una Variant, gatear un Candidate run, promoverlo, historial y drift
-├── clients/         llm/ (LLMClient + adaptadores Anthropic y Ollama) y notifiers/ (Slack, consola)
-├── repositories/    archivos de la Suite, archivo de Baseline y Run history (SQLAlchemy)
-├── db/              engine, tablas ORM y aplicación de las migraciones (en migrations/, fuera del paquete)
-├── reporting/       reportes HTML, JSON y Markdown del gate y de la tendencia de los Baselines; alertas de drift
-├── cli/             comandos: parsean, llaman a un caso de uso y eligen el código de salida
-├── composition.py   composition root: settings -> clientes y casos de uso (make_*)
-├── config.py        settings tipados (entorno + .env)
-└── exceptions.py    raíz única de excepciones del proyecto
-```
-
-Las capas y sus imports permitidos (ADR-0001) están en `[tool.importlinter]` de
-`pyproject.toml`; `make lint` y CI fallan si una capa importa en la dirección equivocada.
-
-## CI/CD
-
-`.github/workflows/eval.yml`: por ahora corre a demanda, porque una Run tarda 16-27 min en el CPU del runner; se
-lanza sobre una rama con `gh workflow run eval-regression-gate --ref <rama>`. El trigger `pull_request` queda
-comentado y listo para activarse, sin `paths`: un filtro de paths a nivel de workflow dejaría pendiente para siempre
-un check requerido, así que el filtro va dentro del job.
-
-- **Filtro de paths:** el primer paso compara la rama con su base (`origin/main` en una corrida manual). Si no
-  cambió ninguna Suite, prompt ni código LLM (la lista está en `GATED_PATHS`), el job pasa y dice "No evaluation
-  needed". Un PR de un fork se salta la evaluación con un aviso visible.
-- **Gate:** corre `gate email-triage --no-history` sobre la Variant declarada en `variant.yaml`, con el Judge que
-  declara `suite.yaml` (descarga los modelos de Ollama de los dos), contra `suites/email-triage/baseline.json`
-  (commiteado, porque `results/` no viaja a CI).
-- **Reporte:** el Markdown que escribe `gate` (`reports/email-triage.md`: Gate status y Signals, tabla por categoría,
-  Regressions, Improvements, Flaky cases, Judge mean y Footprint) va a un único comentario del PR, que cada corrida
-  actualiza en vez de duplicar, y al step summary del job. Si el PR cambia `baseline.json` (una Promotion), el
-  comentario añade la tendencia de los Baselines, el nuevo incluido, que escribe `drift promotion`. Los reportes
-  se suben como artifact `eval-report`, aunque el job falle.
-- **Resultado:** el job sigue al exit code de `gate`. `0` pasa; `1` falla como bloqueado, `2` como error de uso,
-  `3` con "Promotion required: add the `promote-baseline` label" y `4` como error de infraestructura.
-
-Lint, tests y el build de la imagen Docker corren aparte, en `ci.yml`, en cada PR.
-
-`.github/workflows/promote-baseline.yml`: el label `promote-baseline` en un PR promueve su último Candidate run y
-commitea el Baseline en la rama del PR, para que el cambio de Variant y su Baseline se revisen y se mergeen juntos
-(ADR-0002).
-
-- **El Run:** el que registró el gate (`eval.yml`) para el commit head del PR, en su artifact `eval-report`. Si un
-  run del gate de ese commit sigue en curso, el job lo espera; si el commit no tiene ninguno, el job corre el gate
-  él mismo (16-27 min más).
-- **La decisión:** `promote`, contra la Suite y la Variant del head. Un Run rechazado (incompleto, stale o crítico)
-  hace fallar el job, y un comentario del PR, que cada Promotion actualiza, dice por qué.
-- **El commit:** solo `baseline.json`, con un mensaje en inglés y sin trailers. Su autor es quien puso el label,
-  que así queda en el historial como quien aprobó el Baseline; lo commitea y lo empuja una GitHub App. Si la rama se
-  movió desde que se puso el label, el push se rechaza: hay que volver a ponerlo.
-- **Los checks del commit nuevo:** un push con `GITHUB_TOKEN` no dispara workflows, y el de la App sí, así que
-  `ci.yml` (y el gate, cuando corra en cada PR) corren sobre el commit de Promotion como en cualquier push
-  (ADR-0005).
-- **El label:** el job lo quita al terminar, salga como salga, para poder ponerlo otra vez tras más pushes.
-- **Forks:** no se soportan. Su token es de solo lectura y no reciben secrets, así que el job falla y lo dice.
-
-La App se configura una vez:
-
-1. Créala en <https://github.com/settings/apps/new>: cualquier nombre libre, la URL del repo como Homepage URL,
-   **Webhook > Active** desmarcado y, en *Repository permissions*, **Contents: Read and write**; instalable solo en
-   tu cuenta.
-2. Anota su **App ID**, genera una private key (se descarga un `.pem`) e instálala solo en este repo (*Install App >
-   Only select repositories*).
-3. Guarda el ID como variable y la key como secret, y borra el `.pem`:
-   ```bash
-   gh variable set PROMOTE_APP_ID --body <App ID>
-   gh secret set PROMOTE_APP_PRIVATE_KEY < <archivo>.pem
-   ```
-4. Crea el label: `gh label create promote-baseline --color 0e8a16 --description "Promote this PR's Candidate run to the Baseline"`.
-
-`.github/workflows/nightly-drift.yml`: cada noche, y a demanda con `gh workflow run nightly-drift --ref main`,
-corre `drift provider --no-history` sobre main para cada Suite de `suites/`. Ese comando vuelve a correr la Variant
-que registra el `baseline.json` y la gatea contra él: nada cambió en el repo, así que un Gate status distinto de ok
-es **Provider drift**, el proveedor cambiando el modelo detrás del mismo nombre. Después corre `drift promotion`
-para cada Suite, aunque Provider drift no haya terminado: lee el historial completo (el checkout usa
-`fetch-depth: 0`) y escribe la tendencia en el step summary. Con drift de cualquiera de los dos tipos, el comando
-avisa a Slack (el secret `SLACK_WEBHOOK_URL`; sin él, la alerta queda en el log) y el workflow abre un issue con el
-label `drift`, o comenta en el que ya esté abierto. El job solo falla si un check no pudo terminar.
-
-Docker: la imagen trae el CLI y sus migraciones y corre como usuario no root (uid 1000). No lleva Suites, modelo
-ni secretos: las Suites se montan en `/app/suites` y el contenedor llega al Ollama de esta máquina en
-`host.docker.internal`. En Linux, añade `--add-host=host.docker.internal:host-gateway`, y con un uid distinto de
-1000, `--user "$(id -u):$(id -g)"`. Una Variant o un Judge de Anthropic necesitan además
-`-e LLM__ANTHROPIC_API_KEY`, que sin valor toma la key del shell.
+The image holds the CLI and its migrations, and runs as a non-root user (uid 1000). It holds no Suite, model or
+secret: you mount the Suites, and the container reaches the Ollama on your machine. No registry has the image yet,
+so build it from the repo:
 
 ```bash
 docker build -t regression-detector .
@@ -365,12 +172,353 @@ docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
   regression-detector gate email-triage --no-history
 ```
 
-`compose.yaml` añade Postgres para el historial de runs: cada `docker compose run` del detector espera a Postgres
-y aplica `db upgrade` antes del comando. Llega al Ollama de esta máquina salvo que `LLM__OLLAMA_HOST` nombre otro;
-la key de Anthropic, si una Variant o un Judge la necesitan, sale del shell o del `.env` del repo.
+- On Linux, add `--add-host=host.docker.internal:host-gateway`, and with a uid other than 1000,
+  `--user "$(id -u):$(id -g)"`.
+- With Colima, run it from a directory under your home: Colima shares only your home with its VM by default, and a
+  mount from anywhere else arrives empty.
+- For a Variant or a Judge on Anthropic, add `-e LLM__ANTHROPIC_API_KEY`, which without a value passes the shell's key.
+
+`compose.yaml` runs the same image with Postgres for Run history. Every `docker compose run` of the detector starts
+Postgres, waits for it and applies `db upgrade` before the command:
 
 ```bash
-docker compose run --rm detector gate email-triage             # db upgrade y luego gate; el Run queda en Postgres
+docker compose run --rm detector gate email-triage       # the Run goes to Postgres
 docker compose run --rm detector history
-docker compose down                                            # con -v borra también el historial
+docker compose down                                      # keeps Run history; `down -v` deletes it
 ```
+
+## The Suite format
+
+A Suite is a directory under `suites/`:
+
+```text
+suites/email-triage/
+├── suite.yaml              what the Suite measures: categories, Scorers, thresholds, repeats, promotion_drift
+├── golden_dataset.jsonl    the Golden dataset: one labeled case per line
+├── variant.yaml            the Variant main ships: prompt file, provider, model, parameters, price
+├── prompts/
+│   └── classifier_v1.yaml  the system prompt and its few-shot examples
+└── baseline.json           the Baseline: only `promote` writes it
+```
+
+**The Golden dataset** has 40 hand-labeled cases: technical 12, account 12, billing 11 and general 5. A person decided
+each expected category. An LLM can draft the emails, but a borderline email has no objective category, only the one
+the product's routing needs. The emails and summaries were translated from the Spanish originals by Claude without
+human review, with every label unchanged; `scripts/compare_golden_labels.py` checks that a rewrite keeps each case's
+id, category and difficulty.
+
+```json
+{"id": "billing-001", "email": "Hello, good afternoon,\n\nLast month I cancelled my Pro plan subscription on the 3rd, but that very same day I was hit with the annual charge of €249.00. ...", "expected_category": "billing", "expected_summary": "The customer requests a full refund of the €249 annual Pro plan charge for having cancelled within the 14-day guarantee period.", "expected_difficulty": "easy", "notes": "Clear refund case with concrete details (invoice, amount, card). It mentions a cancellation, which could tempt a classification as 'account', but the core intent and the requested action are the refund, so it belongs to billing. ..."}
+```
+
+`expected_difficulty` (easy, medium or hard) is recorded with each case's result, in the Baseline and in Run
+history, and `notes` records why the case exists.
+
+**`suite.yaml`** declares the categories, the Scorers, the thresholds, the repeats and the Promotion drift policy:
+
+```yaml
+name: email-triage
+repeats: 1
+categories: [billing, technical, account, general]
+scorers:
+  category: exact-match            # the predicted category must equal the expected one
+  judge:                           # grades each summary from 1 to 5
+    provider: ollama               # without provider and model: anthropic, claude-sonnet-5-5
+    model: llama3.2:3b             # another family than the Variant's, so it doesn't favor its own wording
+    rubric: |
+      You are a strict grader of customer support email summaries. ...
+thresholds:
+  warning: 3
+  critical: 8
+  category_collapse: 25
+  judge_mean_warning: 0.3
+  judge_mean_critical: 0.6
+promotion_drift:
+  window: 7                        # the latest 7 Baselines, the current one included
+  threshold: 8                     # a fall of more than 8 points across them is Promotion drift
+```
+
+**`variant.yaml`** declares the Variant:
+
+```yaml
+prompt: prompts/classifier_v1.yaml   # relative to this file
+provider: ollama                     # or anthropic, which needs LLM__ANTHROPIC_API_KEY
+model: qwen2.5:7b
+parameters:
+  temperature: 0
+price:                               # USD per million tokens; Ollama charges nothing
+  input_usd_per_mtok: 0
+  output_usd_per_mtok: 0
+```
+
+**What a change does.** The Suite version and the Variant fingerprint are content hashes. A version number in a file
+can be forgotten, and a hash can't:
+
+| You change | It changes | The gate |
+|---|---|---|
+| the Golden dataset, or the Scorers, the Judge's rubric, provider or model included | the Suite version | exits 3: the Baseline isn't comparable until a Run of the new Suite version is promoted |
+| the prompt's content, the provider, the model or the parameters | the Variant fingerprint | compares, then exits 3 until the Run is promoted, unless it is critical |
+| the thresholds, the repeats or `promotion_drift` | nothing | gates against the same Baseline |
+| the price, the prompt file's name or its declared `version` | nothing | gates against the same Baseline |
+
+The order of the lines in the Golden dataset changes nothing either: the Suite version hashes the cases sorted by id.
+
+**`baseline.json`** records the Suite version, the Variant and its fingerprint, each case's result (its Votes, the
+majority category, whether it passed and was flaky, and its Judge score), accuracy overall and by category with case
+counts, the Judge mean, the Footprint, the commit the Run ran on and when. The file carries its schema version: a
+Baseline of another schema isn't compared, and `gate` exits 3 until a Run is promoted again.
+
+To add a Suite, create its directory with these files and gate it with `gate <name>`. `nightly-drift.yml` checks every
+Suite under `suites/`; `eval.yml` and `promote-baseline.yml` name `email-triage` in their `SUITE` variable.
+
+## Changing the Baseline: Promotion
+
+The Baseline changes only through Promotion, the explicit act of making a Candidate run the new Baseline, and only
+`promote` writes `baseline.json` ([ADR-0002](docs/adr/0002-baselines-live-in-the-repo.md)). `promote` refuses:
+
+- an **Incomplete run**, which a provider failure stopped before every case was scored;
+- a **Stale run**, of a Suite version that is no longer the current one;
+- a Run of another Variant than `variant.yaml`'s, such as one from `gate --variant`, so the Baseline always describes
+  the Variant main ships;
+- a critical Run: Promotion never bypasses the gate.
+
+**By label, in a pull request.** Gate the branch, then add the `promote-baseline` label. CI promotes the Candidate run
+the gate recorded for the PR's head commit and commits `baseline.json` to the PR branch, authored by whoever added the
+label. See [Promotion by label](#promotion-by-label-promote-baselineyml).
+
+**By hand.** Promote the Run file a gate wrote, and commit `baseline.json` in the same pull request as the Variant
+change:
+
+```bash
+uv run regression-detector gate email-triage
+uv run regression-detector promote email-triage --run reports/email-triage.json
+```
+
+Prefer a Baseline from a CI Run, as the label promotes, so that a pull request's gate compares Runs made on the same
+hardware: a local Run can predict differently, and its latencies are far lower. To promote a CI Run by hand, download
+its `eval-report` artifact:
+
+```bash
+gh run download <run-id> -n eval-report -D /tmp/eval-report
+uv run regression-detector promote email-triage --run /tmp/eval-report/email-triage.json
+```
+
+## CI workflows
+
+| Workflow | Runs | What it does |
+|---|---|---|
+| [`ci.yml`](.github/workflows/ci.yml) | on every pull request | lint, tests and the Docker image |
+| [`eval.yml`](.github/workflows/eval.yml) | on demand | the regression gate, with a sticky PR comment |
+| [`promote-baseline.yml`](.github/workflows/promote-baseline.yml) | when a PR gets the `promote-baseline` label | Promotion by label |
+| [`nightly-drift.yml`](.github/workflows/nightly-drift.yml) | every night at 03:37 UTC, and on demand | Provider drift and Promotion drift on main |
+
+CI runs every model on Ollama on the runner's CPU, so it needs no API key.
+
+### Lint, tests and image (`ci.yml`)
+
+Runs `make lint` (ruff, and the import-linter contracts below), `make typecheck` (mypy strict) and `make test` (the
+three test levels with the coverage floor, Postgres included). It builds the image, checks that it runs as a non-root
+user and holds no Suite, and runs `history` through compose against Postgres.
+
+### The gate (`eval.yml`)
+
+The gate runs only on demand for now, with `workflow_dispatch`, because a Run takes 16-27 minutes on the runner's
+CPU. Start it on a branch, and it comments its report on that branch's open pull request:
+
+```bash
+gh workflow run eval-regression-gate --ref <branch>
+```
+
+- **Path filter.** The job diffs the branch with its base, `main` for a manual run. When no Suite, prompt, LLM code,
+  dependency or the workflow itself changed (`GATED_PATHS`), it passes with "No evaluation needed". A fork's pull
+  request gets no secrets, so it skips with a notice. The `pull_request` trigger is in the file, commented out, ready
+  to gate every pull request. It has no `paths` filter because a required check that never reports would leave a
+  pull request pending forever, so the filter runs inside the job.
+- **The Run.** It pulls the Ollama models that `variant.yaml` and `suite.yaml` name, and runs
+  `gate email-triage --no-history --verbose`: the runner keeps no state, so the Run goes to no Run history.
+- **The report.** The Markdown report goes to one sticky PR comment, which every run updates, and to the job's step
+  summary: the Gate status and its Signals, accuracy by category with case counts, Regressions, Improvements, Flaky
+  cases, the Judge mean and the Footprint. When the branch changes `baseline.json`, the comment adds the trend of the
+  Baselines, the new one included. The reports are uploaded as the `eval-report` artifact, even when the gate fails.
+- **The result.** The job follows `gate`'s exit code: 0 passes, and 1 (blocked), 2 (usage error),
+  3 ("Promotion required: add the `promote-baseline` label") and 4 (infrastructure error) fail it.
+
+### Promotion by label (`promote-baseline.yml`)
+
+The `promote-baseline` label on a pull request makes its latest Candidate run the Baseline:
+
+- **The Run** is the one the gate recorded for the PR's head commit, in its `eval-report` artifact. If a gate run of
+  that commit is in progress, the job waits for it; if the commit has none, the job runs the gate itself.
+- **The decision** is `promote`'s, against the head's Suite and Variant. A refused Run fails the job, and one sticky
+  PR comment says why.
+- **The commit** holds only `baseline.json`. The person who added the label authors it, so git records who approved
+  the Baseline, and a GitHub App commits and pushes it. A push with `GITHUB_TOKEN` triggers no workflow, while the
+  App's does, so `ci.yml` runs on the new head like on any push
+  ([ADR-0005](docs/adr/0005-push-the-promotion-commit-with-a-github-app.md)). If the branch moved since the label was
+  added, the push is rejected: add the label again.
+- **The label** is removed when the job ends, whatever the outcome, so it can be added again after more pushes.
+- **Forks** aren't supported: their token is read-only and they get no secrets, so the job fails and says so.
+
+Set the App up once:
+
+1. Create it at <https://github.com/settings/apps/new>: any free name, the repo's URL as its Homepage URL,
+   **Webhook > Active** unchecked and, under *Repository permissions*, **Contents: Read and write**. Make it
+   installable only on your account.
+2. Note its **App ID**, generate a private key (a `.pem` file downloads) and install the App on this repo only
+   (*Install App > Only select repositories*).
+3. Store the ID as a variable and the key as a secret, then delete the `.pem`:
+
+   ```bash
+   gh variable set PROMOTE_APP_ID --body <App ID>
+   gh secret set PROMOTE_APP_PRIVATE_KEY < <file>.pem
+   ```
+
+4. Create the label:
+
+   ```bash
+   gh label create promote-baseline --color 0e8a16 --description "Promote this PR's Candidate run to the Baseline"
+   ```
+
+### Nightly drift (`nightly-drift.yml`)
+
+Every night at 03:37 UTC, and on demand with `gh workflow run nightly-drift --ref main`, the job checks every Suite on
+main:
+
+- **Provider drift.** `drift provider <suite> --no-history` runs again the Variant that `baseline.json` records, and
+  gates that Run against the Baseline. Nothing in the repo changed, so a Gate status other than ok means the provider
+  changed the model behind the same name.
+- **Promotion drift.** Every Promotion passes the gate, but a series of Promotions that each lose 2.5 points would pass
+  every one. `drift promotion <suite>` reads the Suite's Baselines from the git history of `baseline.json`, along the
+  first parents (on main, one per merged Promotion), and flags a fall in accuracy of more than `promotion_drift`'s
+  `threshold` from the oldest to the newest of the last `window` Baselines
+  ([ADR-0006](docs/adr/0006-promotion-drift-is-a-fall-across-the-baselines-git-recorded.md)). The trend restarts when
+  the Suite version changes, and needs at least two Baselines. It reads the whole history, so the checkout fetches
+  all of it; in a shallow clone the command exits 2.
+
+On drift, each command posts an alert to Slack (the `SLACK_WEBHOOK_URL` secret; without it, the alert goes to the job's
+log), and the workflow opens an issue labeled `drift`, or comments on the one already open. The job fails only when a
+check couldn't finish.
+
+| Repo setting | Kind | Needed by |
+|---|---|---|
+| `PROMOTE_APP_ID` | variable | `promote-baseline.yml` |
+| `PROMOTE_APP_PRIVATE_KEY` | secret | `promote-baseline.yml` |
+| `SLACK_WEBHOOK_URL` | secret, optional | `nightly-drift.yml` |
+
+## Architecture
+
+The detector is a layered Python package with no web service: its only consumer is a CI job
+([ADR-0001](docs/adr/0001-layered-architecture-for-a-cli-gate.md)). Arrows point from a layer to what it imports:
+
+```mermaid
+flowchart TB
+    cli["<b>cli/</b><br/>Typer commands: parse, call one use case,<br/>pick the exit code"]
+    composition["<b>composition.py</b><br/>the composition root:<br/>turns settings into<br/>clients and use cases"]
+    services["<b>services/</b><br/>use cases: gate, promote,<br/>drift, Run history"]
+    reporting["<b>reporting/</b><br/>Markdown, HTML and JSON reports,<br/>drift alerts"]
+    clients["<b>clients/</b><br/>LLM: Anthropic, Ollama<br/>notifiers: Slack, console"]
+    repositories["<b>repositories/</b><br/>Suite files, Baseline file,<br/>git history, Run history"]
+    domain["<b>domain/</b><br/>the gate's rules:<br/>no I/O, no project imports"]
+    db["<b>db/</b><br/>engine, ORM tables,<br/>Alembic migrations"]
+
+    cli --> composition
+    cli --> services
+    composition --> services
+    composition --> clients
+    composition --> repositories
+    composition --> domain
+    services --> reporting
+    services --> clients
+    services --> repositories
+    services --> domain
+    reporting --> domain
+    clients --> domain
+    repositories --> domain
+    repositories --> db
+```
+
+Two modules sit in the bottom row beside `domain/` and `db/` and are left out of the drawing: `config.py`, the typed
+settings that `cli/` and the composition root read and hand down as arguments, and `exceptions.py`, the single root of
+the project's errors. `make lint` and CI enforce these [import-linter](https://import-linter.readthedocs.io)
+contracts, from `[tool.importlinter]` in `pyproject.toml`:
+
+- **Layers import downwards only**: `cli` → `composition` → `services` → `reporting | clients | repositories` →
+  `domain | config | exceptions | db`, and the modules in one row don't import each other.
+- **The domain does no I/O and imports nothing else from the project**: no `os`, `pathlib`, `logging`, `httpx`,
+  `sqlalchemy` or `subprocess`, among others. The gate's rules are tested without mocks or network.
+- **The CLI reaches the rest only through services, the composition root, settings and exceptions.**
+- **Settings reach services, repositories and reporting through arguments, not imports.**
+- **Reporting renders from the domain alone.**
+- **Only repositories reach the database.**
+
+A new LLM provider or notifier is a module in `clients/` and a factory in `composition.py`. Every client takes its
+HTTP transport from the composition root, which is the seam the end-to-end tests use.
+
+**Run history** stores every Run, the Incomplete ones marked, to inspect trends; it never decides a gate. It is a
+SQLite file by default, `results/eval.db`, and Postgres by changing only `DB__URL`. Alembic migrations evolve its
+schema: `gate`, `drift provider` and `history` refuse a database that isn't migrated and name `db upgrade`, and
+`--no-history` keeps `gate` and `drift provider` away from it.
+
+## Configuration
+
+Settings come from the environment and from a `.env` file in the directory the CLI runs in. Copy
+[`.env.example`](.env.example), which explains each variable, to `.env`; git ignores it. An exported variable wins over
+`.env`, and an empty one takes its default. The models aren't settings: a Suite's files declare them.
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `LLM__OLLAMA_HOST` | `http://127.0.0.1:11434` | where Ollama listens; from a container, `http://host.docker.internal:11434` |
+| `LLM__ANTHROPIC_API_KEY` | none | the Anthropic API key, needed only by a Variant or a Judge on `anthropic` |
+| `LLM__TIMEOUT_SECONDS` | `120` | how long one of the Variant's calls may take before it is retried |
+| `LLM__CONCURRENCY` | `8` | the most Variant calls in flight, counting every repeat |
+| `LLM__MAX_RETRIES` | `3` | retries of a call that failed for a reason that may pass |
+| `LLM__RETRY_BASE_DELAY_SECONDS`, `LLM__RETRY_MAX_DELAY_SECONDS` | `1`, `60` | the backoff's first wait and its cap |
+| `JUDGE__TIMEOUT_SECONDS`, `JUDGE__CONCURRENCY` | `120`, `8` | the same, for the Judge's calls |
+| `DB__URL` | `sqlite:///results/eval.db` | Run history: a SQLite URL, or `postgresql+psycopg://user:password@host:5432/database` |
+| `SLACK__WEBHOOK_URL` | none | where drift alerts go; without it, to the console |
+
+`--db PATH` points one command at another SQLite file.
+
+## Development
+
+```bash
+make setup      # uv sync, and the git hooks in .githooks
+make lint       # ruff check, ruff format --check, and the import-linter contracts
+make typecheck  # mypy strict
+make test       # the three test levels, failing below 85% coverage
+make format     # fix what ruff can, and reformat
+```
+
+The hooks run ruff on every commit, and reject a commit message with Claude or Anthropic attribution.
+
+The tests run at three levels. Their only fake is an HTTP transport that speaks Ollama's chat API, Anthropic's
+Messages API and the Slack webhook, and fails the test on any request it wasn't scripted for:
+
+- `tests/e2e/`: the CLI end to end through Typer, with every exit code, the reports, `--format json`, retries and
+  provider failures, against Suite files in a temporary directory and a temporary SQLite database.
+- `tests/unit/`: the domain, with no fakes and no I/O.
+- `tests/integration/`: the repositories and migrations on SQLite, and on Postgres through
+  [testcontainers](https://testcontainers.com). Without Docker the Postgres tests are skipped locally; in CI they fail
+  instead. With Colima, `export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` first.
+
+`.env.test` leaves every secret empty, so no test can call a paid API or post to Slack.
+
+## Design decisions
+
+- [ADR-0001](docs/adr/0001-layered-architecture-for-a-cli-gate.md): a layered architecture for a CLI-only gate.
+- [ADR-0002](docs/adr/0002-baselines-live-in-the-repo.md): Baselines live in the repo and change only through a
+  labeled PR.
+- [ADR-0003](docs/adr/0003-repeat-cases-and-tolerate-flaky-regressions.md): every case repeats, and Flaky regressions
+  only warn.
+- [ADR-0004](docs/adr/0004-block-even-when-overall-accuracy-rises.md): a Candidate run can be blocked even when overall
+  accuracy rises.
+- [ADR-0005](docs/adr/0005-push-the-promotion-commit-with-a-github-app.md): the promotion commit is pushed with a
+  GitHub App's token.
+- [ADR-0006](docs/adr/0006-promotion-drift-is-a-fall-across-the-baselines-git-recorded.md): Promotion drift is a fall
+  across the Baselines git recorded.
+
+[GLOSSARY.md](GLOSSARY.md) defines the domain's terms, and [CHANGELOG.md](CHANGELOG.md) records the changes.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
