@@ -15,9 +15,10 @@ that reads only the overall number would have approved it. This one blocks it as
 
 ## See it block a pull request
 
-**Demo PR: TODO(#30): add the link.** It changes only `suites/email-triage/variant.yaml`, pointing it at a degraded
-prompt. CI's gate blocks it with a critical Gate status, and its sticky comment lists the Signals that triggered. It
-is never merged.
+**Demo PR: [#82](https://github.com/calorenzo21/llm-regression-detector/pull/82).** It changes only `email-triage`'s
+Variant, pointing it at a one-line prompt. CI's gate blocks it with a critical Gate status: overall accuracy drops 10
+points, and `general` drops 40 in a Category collapse. Its sticky comment lists the Signals that triggered, and main's
+ruleset keeps it from merging. It is never merged.
 
 ## How it works
 
@@ -161,16 +162,19 @@ uv run regression-detector gate email-triage --variant suites/email-triage/varia
 ### With Docker
 
 The image holds the CLI and its migrations, and runs as a non-root user (uid 1000). It holds no Suite, model or
-secret: you mount the Suites, and the container reaches the Ollama on your machine. No registry has the image yet,
-so build it from the repo:
+secret: you mount the Suites, and the container reaches the Ollama on your machine. Each release publishes it to GHCR
+for linux/amd64 and linux/arm64. From a clone of the repo, which has the Suites:
 
 ```bash
-docker build -t regression-detector .
+docker pull ghcr.io/calorenzo21/llm-regression-detector:1.0.0
 mkdir -p reports
 docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
   -v "$PWD/suites:/app/suites:ro" -v "$PWD/reports:/app/reports" \
-  regression-detector gate email-triage --no-history
+  ghcr.io/calorenzo21/llm-regression-detector:1.0.0 gate email-triage --no-history
 ```
+
+To run the code you have checked out instead, build the image with `docker build -t regression-detector .` and run
+`regression-detector` in place of the GHCR image.
 
 - On Linux, add `--add-host=host.docker.internal:host-gateway`, and with a uid other than 1000,
   `--user "$(id -u):$(id -g)"`.
@@ -178,8 +182,8 @@ docker run --rm -e LLM__OLLAMA_HOST=http://host.docker.internal:11434 \
   mount from anywhere else arrives empty.
 - For a Variant or a Judge on Anthropic, add `-e LLM__ANTHROPIC_API_KEY`, which without a value passes the shell's key.
 
-`compose.yaml` runs the same image with Postgres for Run history. Every `docker compose run` of the detector starts
-Postgres, waits for it and applies `db upgrade` before the command:
+`compose.yaml` builds the image from your checkout and runs it with Postgres for Run history. Every
+`docker compose run` of the detector starts Postgres, waits for it and applies `db upgrade` before the command:
 
 ```bash
 docker compose run --rm detector gate email-triage       # the Run goes to Postgres
@@ -311,6 +315,7 @@ uv run regression-detector promote email-triage --run /tmp/eval-report/email-tri
 | [`eval.yml`](.github/workflows/eval.yml) | on every pull request, and on demand | the regression gate, with a sticky PR comment |
 | [`promote-baseline.yml`](.github/workflows/promote-baseline.yml) | when a PR gets the `promote-baseline` label | Promotion by label |
 | [`nightly-drift.yml`](.github/workflows/nightly-drift.yml) | every night at 03:37 UTC, and on demand | Provider drift and Promotion drift on main |
+| [`release.yml`](.github/workflows/release.yml) | on a `vX.Y.Z` tag, and on demand as a rehearsal | the image on GHCR and the GitHub Release |
 
 CI runs every model on Ollama on the runner's CPU, so it needs no API key.
 
@@ -421,6 +426,14 @@ check couldn't finish.
 | `PROMOTE_APP_ID` | variable | `promote-baseline.yml` |
 | `PROMOTE_APP_PRIVATE_KEY` | secret | `promote-baseline.yml` |
 | `SLACK_WEBHOOK_URL` | secret, optional | `nightly-drift.yml` |
+
+### Releases (`release.yml`)
+
+A release is a `vX.Y.Z` tag on a commit of `main` whose `pyproject.toml` has that version and whose
+[CHANGELOG](CHANGELOG.md) has a section for it. The workflow checks all three, builds the image for linux/amd64 and
+linux/arm64 and checks it as `ci.yml` does, pushes it to GHCR tagged with the version and `latest`, and creates the
+GitHub Release with that CHANGELOG section as its notes. `gh workflow run release.yml --ref main` rehearses it and
+publishes nothing.
 
 ## Architecture
 

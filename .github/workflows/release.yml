@@ -1,0 +1,159 @@
+# Release: pushing a version tag, vX.Y.Z, publishes the Docker image to GHCR
+# with the version and `latest` as its tags, then creates the GitHub Release
+# with the CHANGELOG's section for that version as its notes. The tag goes on
+# a commit of main whose pyproject.toml has that version and whose
+# CHANGELOG.md has a section for it:
+#
+#   git tag -a v1.0.0 -m v1.0.0 <commit on main>
+#   git push origin v1.0.0
+#
+# Run by hand, it is a rehearsal that publishes nothing: it takes the version
+# from pyproject.toml, runs the same checks, builds and checks the image, and
+# shows the notes and the image's tags in the step summary:
+#
+#   gh workflow run release.yml --ref main
+#
+# The steps go in an order where a failure never leaves a Release without its
+# image: the version checks, the notes, the image's build and checks, its
+# push, and the Release last.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  # Creates the Release
+  contents: write
+  # Pushes the image to GHCR
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  # The image runs natively on Linux servers and on Apple Silicon
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # The arm64 image builds under QEMU, several times slower than amd64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # main's history, to check that the commit is on it
+          fetch-depth: 0
+          # No step pushes to git, so the token stays out of .git/config
+          persist-credentials: false
+
+      - name: The tag, pyproject.toml and main agree
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::pyproject.toml's version, $version, is not X.Y.Z"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not v followed by pyproject.toml's version, $version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$(git rev-parse --short HEAD) is not on main, and a release comes from main"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: The CHANGELOG's section for the version, as the notes
+        run: |
+          # From the "## [X.Y.Z]" heading, without it, to the next "## [" heading
+          # or to the reference links at the end of the file ("[x]: url"), and
+          # without blank lines at either end
+          awk -v version="$VERSION" '
+            /^## \[/ { if (in_section) exit; in_section = index($0, "## [" version "]") == 1; next }
+            !in_section { next }
+            /^\[[^]]+\]: / { exit }
+            NF == 0 { blanks++; next }
+            { if (started) while (blanks > 0) { print ""; blanks-- }; blanks = 0; started = 1; print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::error::CHANGELOG.md has no section for $VERSION, or an empty one"
+            exit 1
+          fi
+          { echo "## Notes of v$VERSION"; echo; cat "$RUNNER_TEMP/notes.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image for each platform and check it as ci.yml does, with --help as well
+        run: |
+          for platform in ${PLATFORMS//,/ }; do
+            echo "::group::$platform"
+            docker buildx build --platform "$platform" --load -t regression-detector:check .
+            uid=$(docker run --rm --platform "$platform" --entrypoint id regression-detector:check -u)
+            test "$uid" != 0
+            docker run --rm --platform "$platform" --entrypoint sh regression-detector:check -c '! test -e /app/suites'
+            docker run --rm --platform "$platform" --entrypoint sh regression-detector:check -c 'test -f /app/LICENSE'
+            docker run --rm --platform "$platform" regression-detector:check --help
+            echo "::endgroup::"
+          done
+
+      - name: The image's tags, OCI labels and annotations
+        id: meta
+        uses: docker/metadata-action@v6
+        env:
+          # On each platform's manifest and on the index, where GHCR reads a
+          # multi-platform image's description
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ env.VERSION }}
+            type=raw,value=latest
+
+      - name: What a tag would publish
+        if: github.event_name != 'push'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "## Rehearsal: nothing was published"
+            echo
+            echo "A tag v$VERSION on this commit would push the image for $PLATFORMS as"
+            echo
+            echo '```text'
+            echo "$TAGS"
+            echo '```'
+            echo
+            echo "and create the Release v$VERSION with the notes above."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same context and Dockerfile as the checked builds, so every layer
+      # comes from their cache; the labels, among them
+      # org.opencontainers.image.source, which links the package to this repo,
+      # are added here
+      - name: Push the image, tagged with the version and latest
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+
+      - name: Create the Release, with the CHANGELOG's section as its notes
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
