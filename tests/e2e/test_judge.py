@@ -137,11 +137,16 @@ def test_the_gate_names_the_judge_it_grades_with(email_triage, ollama, anthropic
     assert f"Judge anthropic {JUDGE_MODEL}" in result.stdout.splitlines()[0]
 
 
-def test_a_judge_that_keeps_failing_stops_the_run_with_no_gate_decision(email_triage, ollama, anthropic, gate):
+def test_a_judge_that_keeps_failing_stops_the_run_with_no_gate_decision(email_triage, ollama, anthropic, gate, monkeypatch):
+    # One of the Variant's calls and one of the Judge's in flight at a time, each taken in the order the cases ask for it,
+    # so the last case is the last the Judge grades and every other case is scored before its verdict fails, however long
+    # the calls take
+    monkeypatch.setenv("LLM__CONCURRENCY", "1")
+    monkeypatch.setenv("JUDGE__CONCURRENCY", "1")
     email_triage.judged_by()
     email_triage.baseline(judge_scores=4)
     _classify_and_judge(email_triage, ollama, anthropic, 4)
-    anthropic.fails_verdict(_summary(email_triage.cases[0].id), 529)
+    anthropic.fails_verdict(_summary(email_triage.cases[-1].id), 529)
 
     result = gate()
 
