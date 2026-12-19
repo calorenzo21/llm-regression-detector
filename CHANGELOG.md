@@ -75,8 +75,8 @@ on a real pull request.
 - `email-triage` runs each case once: at temperature 0 its Ollama Variant gives the same answer on every repeat. (#54)
 - The regression gate in CI, `eval.yml`, runs on every PR whatever paths it touches, and on demand with
   `workflow_dispatch`. The path filter moves inside the job, so the check always reports: a PR that changes no Suite,
-  prompt, LLM code or dependency passes with "No evaluation needed", and one that does waits 16-27 minutes for a Run
-  on the runner's CPU. (#56, #60, #78)
+  prompt, LLM code or dependency passes with "No evaluation needed", and one that does waits 18-35 minutes for the
+  job: Ollama's setup, then a Run on the runner's CPU. (#56, #60, #78)
 - `OLLAMA_HOST` and `SLACK_WEBHOOK_URL` are now `LLM__OLLAMA_HOST` and `SLACK__WEBHOOK_URL`. (#39)
 - A Suite's files declare the models: the Variant's in `variant.yaml` and the Judge's in `suite.yaml`. Promotion
   drift's window and threshold move to `promotion_drift` in `suite.yaml`. The CLI warns when a variable it no longer

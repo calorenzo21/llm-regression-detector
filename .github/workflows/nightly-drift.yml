@@ -16,8 +16,9 @@
 # the job fails only when a check couldn't finish (2 usage error, 4
 # infrastructure error, or an alert Slack didn't take).
 #
-# Once a night and on manual dispatch, never on a PR: a Run takes 16-27 min on
-# the runner's CPU and the repo's Actions minutes are limited. Start it with
+# Once a night and on manual dispatch, never on a PR, where the gate already
+# runs: the job takes 18-35 min, Ollama's setup and a Run on the runner's CPU.
+# Start it with
 #   gh workflow run nightly-drift --ref main
 #
 # The Ollama steps are a copy of eval.yml's, reading the models of every
