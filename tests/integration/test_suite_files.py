@@ -230,7 +230,8 @@ def test_a_malformed_prompt_is_a_usage_error(suite_dir):
 
 def test_the_committed_email_triage_suite_and_variant_load():
     suite = load_suite(COMMITTED_SUITE)
-    variant = load_variant(COMMITTED_SUITE / "variant.yaml")
+    # Whatever prompt it points at: a PR that changes the Variant changes variant.yaml, not this test
+    load_variant(COMMITTED_SUITE / "variant.yaml")
 
     assert suite.name == "email-triage"
     assert len(suite.golden_dataset.cases) == 40
@@ -239,7 +240,6 @@ def test_the_committed_email_triage_suite_and_variant_load():
     assert suite.scorers.judge is not None
     # On Ollama like the Variant, so a Run needs no API key, on another model family than the Variant's
     assert (suite.scorers.judge.provider, suite.scorers.judge.model) == (Provider.OLLAMA, "llama3.2:3b")
-    assert variant.prompt_file == "prompts/classifier_v1.yaml"
 
 
 def test_a_loaded_prompt_carries_its_hash(tmp_path):
