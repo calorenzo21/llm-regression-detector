@@ -6,8 +6,9 @@
 # Lint and tests run separately in ci.yml, on every PR.
 #
 # On every PR, and on demand. A PR that changes nothing in GATED_PATHS passes
-# in seconds with "No evaluation needed"; one that does waits 16-27 minutes
-# for a Run on the runner's CPU. Start a run by hand on a branch with
+# in seconds with "No evaluation needed"; one that does waits 14-35 minutes
+# for the job: Ollama's setup, then a Run on the runner's CPU. Start a run by
+# hand on a branch with
 #   gh workflow run eval-regression-gate --ref <branch>
 # and its report is commented on that branch's open PR.
 #
@@ -42,9 +43,10 @@ jobs:
       # Suites (Golden datasets, prompts, Variants, Judge rubrics, thresholds
       # and Baselines); the LLM code (the clients, the domain's scoring and gate
       # policy, the use cases, and the settings and factories that configure
-      # the clients); the pinned dependencies; and this workflow.
+      # the clients); the pinned dependencies; and this workflow and the
+      # actions it uses, such as the one that sets Ollama up.
       GATED_PATHS: >-
-        ^(suites/|src/regression_detector/(clients/llm|domain|services)/|src/regression_detector/(composition|config)\.py$|pyproject\.toml$|uv\.lock$|\.github/workflows/eval\.yml$)
+        ^(suites/|src/regression_detector/(clients/llm|domain|services)/|src/regression_detector/(composition|config)\.py$|pyproject\.toml$|uv\.lock$|\.github/workflows/eval\.yml$|\.github/actions/)
       # One classification takes ~15 s on the runner's CPU; the default 120 s
       # deadline per call leaves too little room for a slow runner.
       LLM__TIMEOUT_SECONDS: "300"
@@ -102,42 +104,29 @@ jobs:
         if: steps.scope.outputs.evaluate == 'true'
 
       - name: Read the models the Variant and the Judge declare
+        id: models
         if: steps.scope.outputs.evaluate == 'true'
         run: |
           # The models to pull are the ones the Suite's files name, so CI
           # evaluates the declared Variant with the declared Judge. A Judge on
-          # Anthropic pulls nothing, and leaves JUDGE_MODEL empty.
-          uv run python - >> "$GITHUB_ENV" <<'PY'
+          # Anthropic pulls nothing.
+          uv run python - >> "$GITHUB_OUTPUT" <<'PY'
           import os
           import yaml
           suite = f"suites/{os.environ['SUITE']}"
           variant = yaml.safe_load(open(f"{suite}/variant.yaml"))
           judge = yaml.safe_load(open(f"{suite}/suite.yaml"))["scorers"].get("judge") or {}
-          print(f"VARIANT_MODEL={variant['model']}")
-          print(f"JUDGE_MODEL={judge['model'] if judge.get('provider') == 'ollama' else ''}")
+          models = [variant["model"]]
+          if judge.get("provider") == "ollama":
+              models.append(judge["model"])
+          print(f"models={' '.join(models)}")
           PY
-
-      - name: Cache the Ollama models
-        if: steps.scope.outputs.evaluate == 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.ollama/models
-          key: ollama-${{ env.VARIANT_MODEL }}-${{ env.JUDGE_MODEL }}
-          # A cache of the Variant's model alone still spares its download
-          restore-keys: ollama-${{ env.VARIANT_MODEL }}
 
       - name: Install Ollama and load the models
         if: steps.scope.outputs.evaluate == 'true'
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          ollama serve &
-          sleep 5
-          for model in "$VARIANT_MODEL" $JUDGE_MODEL; do
-            ollama pull "$model"
-            # A request without a prompt loads the model into memory, so the
-            # first call doesn't also pay for loading it from disk
-            curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$model\"}"
-          done
+        uses: ./.github/actions/ollama
+        with:
+          models: ${{ steps.models.outputs.models }}
 
       - name: Gate the Suite against its Baseline
         id: gate

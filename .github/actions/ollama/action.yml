@@ -1,0 +1,33 @@
+# Installs Ollama, serves it on 127.0.0.1:11434 for the rest of the job, and
+# pulls and loads the models it is given. eval.yml, promote-baseline.yml and
+# nightly-drift.yml set Ollama up with it; each reads the models its Run needs.
+#
+# The models aren't cached: pulling qwen2.5:7b and llama3.2:3b takes ~70 s,
+# about what restoring their ~6.6 GB from the Actions cache would take (#81).
+name: Set up Ollama
+description: Install Ollama, serve it, and pull and load the given models.
+
+inputs:
+  models:
+    description: The models to pull and load, separated by spaces.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # One step, so the server's own log of the pulls and loads shows in it
+    - name: Install Ollama and load the models
+      shell: bash
+      env:
+        # Not OLLAMA_MODELS: Ollama reads that variable as its models directory
+        MODELS: ${{ inputs.models }}
+      run: |
+        curl -fsSL https://ollama.com/install.sh | sh
+        ollama serve &
+        sleep 5
+        for model in $MODELS; do
+          ollama pull "$model"
+          # A request without a prompt loads the model into memory, so the
+          # first call doesn't also pay for loading it from disk
+          curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$model\"}"
+        done
