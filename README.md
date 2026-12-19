@@ -314,6 +314,21 @@ uv run regression-detector promote email-triage --run /tmp/eval-report/email-tri
 
 CI runs every model on Ollama on the runner's CPU, so it needs no API key.
 
+### Main's ruleset
+
+`main` is protected by a ruleset, kept in [`.github/rulesets/protect-main.json`](.github/rulesets/protect-main.json):
+
+- **Only through a pull request.** A direct push to `main` is rejected, and so are force pushes and deleting it.
+- **Five checks.** A pull request merges once `lint`, `tests`, `secrets`, `image` and `eval` pass, each run by GitHub
+  Actions. It needn't be up to date with `main`, or every merge would send the other open pull requests that change
+  `GATED_PATHS` through another Run.
+- **No approvals, no bypass.** The maintainer merges their own pull requests, and no one can skip the checks, the
+  maintainer included.
+
+Editing the file changes nothing by itself. Apply it with
+`gh api -X PUT repos/{owner}/{repo}/rulesets/<id> --input .github/rulesets/protect-main.json`, where
+`gh api repos/{owner}/{repo}/rulesets` lists the id.
+
 ### Lint, tests, secrets and image (`ci.yml`)
 
 Runs `make lint` (ruff, and the import-linter contracts below), `make typecheck` (mypy strict) and `make test` (the
