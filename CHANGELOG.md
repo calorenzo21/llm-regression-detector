@@ -44,8 +44,10 @@ that changes only through Promotion, and CI that gates, promotes and watches for
 - `--format json` and `--verbose` on every command. (#43)
 - A Docker image that runs as a non-root user and holds no Suite, and `compose.yaml`, which adds Postgres for Run
   history. (#51)
-- `ci.yml`, which runs lint, mypy strict, the tests with an 85% coverage floor and the Docker image on every PR, and a
-  Makefile with `setup`, `lint`, `format`, `typecheck` and `test`. (#36, #37, #45, #51)
+- `ci.yml`, which runs lint, mypy strict, the tests with an 85% coverage floor, a gitleaks scan of the PR's commits
+  for secrets and the Docker image on every PR, and a Makefile with `setup`, `lint`, `format`, `typecheck` and `test`.
+  (#36, #37, #45, #51, #68)
+- The MIT licence, declared in the package's metadata and shipped in the Docker image. (#68)
 - Typed settings in groups (`LLM__`, `JUDGE__`, `DB__`, `SLACK__`), with LLM timeouts and concurrency, and a
   `.env.example` that explains each one. (#39, #52)
 - `scripts/compare_golden_labels.py`, which checks that a rewritten Golden dataset keeps every case's labels. (#63)
@@ -73,6 +75,7 @@ that changes only through Promotion, and CI that gates, promotes and watches for
 - The `run`, `compare-baseline` and `export-baseline` commands, and their `--prompt`, `--dataset`, `--model` and
   `--judge` options: `gate` and `promote` replace them. (#47)
 - The `drift` command's moving average over Run history: `drift promotion` replaces it. (#62)
+- The deliberately degraded prompt, which no Variant used. (#67)
 
 ### Fixed
 
