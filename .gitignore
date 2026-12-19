@@ -1,17 +1,22 @@
-# Entorno y secretos — NUNCA se commitean
+# Environment and secrets: never committed
 .venv/
 .env
 
-# Artefactos de Python
+# Python artefacts
 __pycache__/
 *.pyc
 .pytest_cache/
 .coverage
 .coverage.*
+# `uv build` writes the wheel and sdist here
+dist/
 
-# Salidas generadas (se regeneran en cada run; no son fuente de verdad)
+# Generated output: every run regenerates it, and it is not a source of truth
 reports/
 results/
 
-# Sistema
+# Each contributor's own Claude Code settings; .claude/settings.json is shared
+.claude/settings.local.json
+
+# Operating system
 .DS_Store
