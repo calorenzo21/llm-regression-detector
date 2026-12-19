@@ -1,0 +1,392 @@
+# Promotion by label: the `promote-baseline` label on a PR makes the PR's
+# latest Candidate run the Suite's Baseline and commits baseline.json to the
+# PR branch, so the Variant change and its Baseline are reviewed and merged
+# together (ADR-0002).
+#
+# The Candidate run is the one the gate (eval.yml) recorded for the PR's head
+# commit in its eval-report artifact. While a gate's run of that commit is in
+# progress, the job waits for it; when the commit has none, the job runs the
+# gate itself. `promote` decides: a refused Run (incomplete, stale or
+# critical) fails the job, and one sticky PR comment says why.
+#
+# The promotion commit is pushed with a GitHub App's token, because a push
+# with GITHUB_TOKEN triggers no workflow and the new head needs its checks
+# (ADR-0005). The App needs Contents read and write on this repo alone, its
+# ID in the PROMOTE_APP_ID variable and its private key in the
+# PROMOTE_APP_PRIVATE_KEY secret; the README's CI section has the steps. The
+# person who added the label authors the commit, and the App commits it.
+#
+# The label is removed when the job ends, whatever the outcome, so it can be
+# added again after further pushes. A fork's PR is not supported: its token is
+# read-only and it gets no secrets, so nothing can be pushed to it.
+#
+# The Ollama steps are a copy of eval.yml's, for the Run the job gates itself.
+# They move to a shared action with nightly-drift.yml's once eval.yml settles.
+name: promote-baseline
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  # The checkout; the push goes with the App's token
+  contents: read
+  # The gate's runs of the head commit, and their eval-report artifact
+  actions: read
+  # The PR comment, and removing the label
+  pull-requests: write
+
+jobs:
+  promote:
+    # Any other label, or a closed PR, is no request to promote
+    if: github.event.label.name == 'promote-baseline' && github.event.pull_request.state == 'open'
+    # A second promotion of the same PR waits for the first to end. On the job,
+    # not the workflow, so another label's run never queues here and cancels it.
+    concurrency:
+      group: promote-baseline-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # Waiting for a gate's run in progress, then gating again when it left no
+    # Run file, can take two Runs
+    timeout-minutes: 150
+    env:
+      SUITE: email-triage
+      LABEL: promote-baseline
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      # The commit the label promotes: the PR's head when the label was added
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      # gh finds and downloads the gate's runs with the workflow's token
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # The gate's settings for the runner's CPU, as eval.yml explains them
+      LLM__TIMEOUT_SECONDS: "300"
+      LLM__CONCURRENCY: "1"
+      LLM__MAX_RETRIES: "1"
+      JUDGE__TIMEOUT_SECONDS: "300"
+      JUDGE__CONCURRENCY: "1"
+      # Every uv command, including `uv run`, installs exactly what uv.lock
+      # pins. Python 3.12 comes from .python-version.
+      UV_FROZEN: "1"
+    steps:
+      - name: Refuse a fork's PR
+        if: env.IS_FORK == 'true'
+        run: |
+          message="Promotion by label works only on a PR from a branch of this repo. A fork's PR gets a read-only token and no secrets, so CI can't commit the Baseline to it: push the branch to this repo and label that PR. This job's token can't remove the label either."
+          echo "::error title=Promotion not supported on a fork::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Check that the GitHub App that pushes the promotion commit is set up
+        id: app
+        env:
+          APP_ID: ${{ vars.PROMOTE_APP_ID }}
+          HAS_PRIVATE_KEY: ${{ secrets.PROMOTE_APP_PRIVATE_KEY != '' }}
+        run: |
+          # Before a Run that can take half an hour, not after it
+          if [ -z "$APP_ID" ] || [ "$HAS_PRIVATE_KEY" != "true" ]; then
+            echo "::error::The PROMOTE_APP_ID variable or the PROMOTE_APP_PRIVATE_KEY secret is missing."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          # The PR's head, not the merge commit a pull_request run checks out:
+          # the promotion commit goes on top of it
+          ref: ${{ env.HEAD_SHA }}
+          # The gate below runs the PR's code, which gets no credentials
+          persist-credentials: false
+
+      - name: Find the gate's Run of the head commit
+        id: find
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/eval.yml/runs?head_sha=$HEAD_SHA&per_page=20"
+          # A gate's run still going finishes first, rather than gating the commit twice
+          running=$(gh api "$runs" --jq '[.workflow_runs[] | select(.status != "completed")][0].id // empty')
+          if [ -n "$running" ]; then
+            echo "Waiting for the gate's run $running of $HEAD_SHA to finish."
+            gh run watch "$running" --interval 60 > /dev/null || true
+          fi
+          # The newest run that left a Run file. One that evaluated nothing, or
+          # failed before the gate wrote its reports, uploaded none.
+          completed=$(gh api "$runs" --jq '.workflow_runs[] | select(.status == "completed") | .id')
+          for id in $completed; do
+            if gh run download "$id" --name eval-report --dir "gate-runs/$id" 2> /dev/null && [ -s "gate-runs/$id/$SUITE.json" ]; then
+              echo "run-file=gate-runs/$id/$SUITE.json" >> "$GITHUB_OUTPUT"
+              echo "gate-run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id" >> "$GITHUB_OUTPUT"
+              echo "The Candidate run comes from the gate's run $id."
+              exit 0
+            fi
+          done
+          echo "No gate's run of $HEAD_SHA left a Run file, so this job gates it."
+
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+
+      - name: Read the models the Variant and the Judge declare
+        if: steps.find.outputs.run-file == ''
+        run: |
+          # The models to pull are the ones the Suite's files name. A Judge on
+          # Anthropic pulls nothing, and leaves JUDGE_MODEL empty.
+          uv run python - >> "$GITHUB_ENV" <<'PY'
+          import os
+          import yaml
+          suite = f"suites/{os.environ['SUITE']}"
+          variant = yaml.safe_load(open(f"{suite}/variant.yaml"))
+          judge = yaml.safe_load(open(f"{suite}/suite.yaml"))["scorers"].get("judge") or {}
+          print(f"VARIANT_MODEL={variant['model']}")
+          print(f"JUDGE_MODEL={judge['model'] if judge.get('provider') == 'ollama' else ''}")
+          PY
+
+      - name: Cache the Ollama models
+        if: steps.find.outputs.run-file == ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          # eval.yml's key, so the two workflows share the models
+          key: ollama-${{ env.VARIANT_MODEL }}-${{ env.JUDGE_MODEL }}
+          restore-keys: ollama-${{ env.VARIANT_MODEL }}
+
+      - name: Install Ollama and load the models
+        if: steps.find.outputs.run-file == ''
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve &
+          sleep 5
+          for model in "$VARIANT_MODEL" $JUDGE_MODEL; do
+            ollama pull "$model"
+            # A request without a prompt loads the model into memory, so the
+            # first call doesn't also pay for loading it from disk
+            curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$model\"}"
+          done
+
+      - name: Gate the head commit, which has no gate's Run
+        id: gate
+        if: steps.find.outputs.run-file == ''
+        run: |
+          # The step keeps the exit code instead of failing: promote decides on
+          # the Run file the gate wrote, an Incomplete run's included.
+          # The runner keeps no state, so the Run goes to no Run history.
+          set +e
+          uv run regression-detector gate "$SUITE" --no-history --verbose
+          echo "exit-code=$?" >> "$GITHUB_OUTPUT"
+          set -e
+          if [ -s "reports/$SUITE.md" ]; then
+            cat "reports/$SUITE.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -s "reports/$SUITE.json" ]; then
+            echo "run-file=reports/$SUITE.json" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the gate's reports
+        if: ${{ !cancelled() && steps.gate.outputs.run-file != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: reports/
+
+      - name: Promote the Candidate run
+        id: promote
+        if: steps.find.outputs.run-file != '' || steps.gate.outputs.run-file != ''
+        env:
+          RUN_FILE: ${{ steps.find.outputs.run-file || steps.gate.outputs.run-file }}
+        run: |
+          # The step keeps the exit code instead of failing: the next steps
+          # explain it on the PR, and the last one fails the job on it
+          set +e
+          uv run regression-detector promote "$SUITE" --run "$RUN_FILE" > promote.txt 2> promote-errors.txt
+          echo "exit-code=$?" >> "$GITHUB_OUTPUT"
+          cat promote.txt
+          cat promote-errors.txt >&2
+
+      - name: Get a token of the GitHub App
+        id: app-token
+        if: steps.promote.outputs.exit-code == '0'
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PROMOTE_APP_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+          # Pushing the promotion commit is all it does
+          permission-contents: write
+
+      - name: Commit the Baseline to the PR branch
+        id: commit
+        if: steps.promote.outputs.exit-code == '0'
+        env:
+          RUN_FILE: ${{ steps.find.outputs.run-file || steps.gate.outputs.run-file }}
+          GATE_RUN: ${{ steps.find.outputs.gate-run }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          LABELER: ${{ github.event.sender.login }}
+          LABELER_ID: ${{ github.event.sender.id }}
+        run: |
+          baseline="suites/$SUITE/baseline.json"
+          git add "$baseline"
+          if git diff --cached --quiet; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+            echo "The Candidate run already is the Baseline: nothing to commit."
+            exit 0
+          fi
+          # Whoever added the label approved the Baseline, so they author its
+          # commit (ADR-0002); the App commits and pushes it
+          author_name=$(gh api "users/$LABELER" --jq 'if (.name // "") == "" then .login else .name end')
+          bot_id=$(gh api "users/${APP_SLUG}[bot]" --jq .id)
+          export GIT_AUTHOR_NAME="$author_name"
+          export GIT_AUTHOR_EMAIL="$LABELER_ID+$LABELER@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="${APP_SLUG}[bot]"
+          export GIT_COMMITTER_EMAIL="$bot_id+${APP_SLUG}[bot]@users.noreply.github.com"
+          # The gate's run the Candidate run comes from: eval.yml's, or this one
+          export GATE_RUN="${GATE_RUN:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
+          uv run python - "$RUN_FILE" > commit-message.txt <<'PY'
+          import json
+          import os
+          import sys
+          import textwrap
+
+          gated = json.load(open(sys.argv[1]))
+          run = gated["candidate"]
+          variant = run["variant"]
+          judge = f", Judge mean {run['judge_mean']:.2f}" if run.get("judge_mean") is not None else ""
+          status = f"Gate status {gated['status']}" if gated.get("status") else "no Gate status (no comparable Baseline)"
+          body = (
+              f"The {os.environ['LABEL']} label on #{os.environ['PR_NUMBER']} promoted the gate's Run of "
+              f"commit {os.environ['HEAD_SHA'][:12]}: accuracy {run['accuracy']:.2%}{judge}, {status}, "
+              f"Variant {variant['provider']} {variant['model']} ({variant['fingerprint'][:12]})."
+          )
+          print(f"Promote Run {run['run_id'][:8]} to {os.environ['SUITE']}'s Baseline")
+          print()
+          print(textwrap.fill(body, width=72))
+          print()
+          print(f"Gated in {os.environ['GATE_RUN']}")
+          PY
+          git commit --quiet --file commit-message.txt
+          git log -1 --format='%an <%ae>, committed by %cn%n%n%B'
+          # A branch that moved since the label rejects the push: the Run promoted is of an older head
+          if git push "https://x-access-token:$APP_TOKEN@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$HEAD_REF"; then
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "push-failed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write the outcome to the step summary
+        id: report
+        if: ${{ always() && env.IS_FORK != 'true' }}
+        env:
+          APP_READY: ${{ steps.app.outputs.ready }}
+          RUN_FILE: ${{ steps.find.outputs.run-file || steps.gate.outputs.run-file }}
+          GATE_RUN: ${{ steps.find.outputs.gate-run }}
+          GATE_EXIT: ${{ steps.gate.outputs.exit-code }}
+          PROMOTE_EXIT: ${{ steps.promote.outputs.exit-code }}
+          PROMOTED_SHA: ${{ steps.commit.outputs.sha }}
+          UNCHANGED: ${{ steps.commit.outputs.unchanged }}
+          PUSH_FAILED: ${{ steps.commit.outputs.push-failed }}
+        run: |
+          baseline="suites/$SUITE/baseline.json"
+          head_commit="\`${HEAD_SHA::12}\`"
+          # promote's one line: "Promoted Run …" or "Promotion refused: …"
+          promoted=$(head -n 1 promote.txt 2> /dev/null || true)
+          outcome=""
+          failure=""
+          errors=""
+          # What happened, and the error that fails the job unless it promoted
+          if [ "$APP_READY" != "true" ]; then
+            failure="Not set up: the GitHub App that pushes the promotion commit needs the PROMOTE_APP_ID variable and the PROMOTE_APP_PRIVATE_KEY secret. The README's CI section has the steps."
+          elif [ -z "$RUN_FILE" ] && [ -n "$GATE_EXIT" ]; then
+            failure="No Candidate run: commit $head_commit had no gate's Run, and the gate this job ran exited $GATE_EXIT without one. The job log has the error."
+          elif [ -z "$RUN_FILE" ]; then
+            failure="Not promoted: the job stopped before it found a Candidate run. The job log has the error."
+          else
+            case "$PROMOTE_EXIT" in
+              0)
+                if [ -n "$PROMOTED_SHA" ]; then
+                  outcome="**Promoted**: ${promoted#Promoted } Committed to \`$HEAD_REF\` as $PROMOTED_SHA, where the checks run again."
+                elif [ "$UNCHANGED" = "true" ]; then
+                  outcome="**Nothing to commit**: the Candidate run already is the Baseline in \`$baseline\`."
+                elif [ "$PUSH_FAILED" = "true" ]; then
+                  failure="Not pushed: the promotion commit could not be pushed to $HEAD_REF. If the branch moved since the label was added, add it again; otherwise the job log has the error."
+                else
+                  failure="Not pushed: promote accepted the Run, but the job failed before committing it, for example because the GitHub App isn't installed on this repo. The job log has the error."
+                fi ;;
+              # Incomplete, stale or critical: promote's own words say which
+              1) failure="$promoted" ;;
+              "") failure="Not promoted: promote did not run because an earlier step failed. The job log has the error." ;;
+              *)
+                failure="Not promoted: promote exited $PROMOTE_EXIT, so it couldn't decide."
+                errors=$(cat promote-errors.txt 2> /dev/null || true) ;;
+            esac
+          fi
+          if [ -n "$failure" ]; then
+            outcome="**${failure%%:*}**:${failure#*:}"
+          fi
+          echo "failure=$failure" >> "$GITHUB_OUTPUT"
+
+          if [ -n "$GATE_RUN" ]; then
+            source="The Candidate run is the one [the gate]($GATE_RUN) recorded for commit $head_commit."
+          elif [ -n "$RUN_FILE" ]; then
+            source="Commit $head_commit had no gate's Run, so this job gated it: the reports are in its \`eval-report\` artifact."
+          elif [ -n "$GATE_EXIT" ]; then
+            source="Commit $head_commit had no gate's Run, so this job gated it."
+          else
+            source=""
+          fi
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # The hidden marker finds this PR's comment again on the next promotion
+          {
+            echo "<!-- promote-baseline:$SUITE -->"
+            echo "## Promotion: $SUITE"
+            echo
+            echo "$outcome"
+            if [ -n "$errors" ]; then
+              echo
+              echo '```'
+              echo "$errors"
+              echo '```'
+            fi
+            echo
+            echo "---"
+            if [ -n "$source" ]; then
+              echo "$source"
+              echo
+            fi
+            echo "This job removes the \`$LABEL\` label: add it again to promote after further pushes. · [workflow run]($run_url)"
+          } > promote-comment.md
+          cat promote-comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment the outcome on the PR
+        if: ${{ always() && env.IS_FORK != 'true' && steps.report.outcome == 'success' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const number = context.issue.number;
+            // One comment per PR, found by its hidden marker and updated on every promotion
+            const marker = `<!-- promote-baseline:${process.env.SUITE} -->`;
+            const body = fs.readFileSync('promote-comment.md', 'utf8');
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const sticky = comments.find((comment) => comment.user?.login === 'github-actions[bot]' && comment.body?.includes(marker));
+            if (sticky) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: sticky.id, body });
+              core.info(`Updated ${sticky.html_url}`);
+            } else {
+              const { data: created } = await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+              core.info(`Created ${created.html_url}`);
+            }
+
+      - name: Remove the label
+        if: ${{ always() && env.IS_FORK != 'true' }}
+        run: |
+          # So it can be added again after further pushes. A label already
+          # removed by hand is no error.
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/$LABEL" > /dev/null \
+            || echo "::warning::The $LABEL label could not be removed: remove it by hand before adding it again."
+
+      - name: Fail the job unless the Baseline was promoted
+        if: ${{ always() && steps.report.outputs.failure != '' }}
+        env:
+          FAILURE: ${{ steps.report.outputs.failure }}
+        run: |
+          echo "::error title=Promotion::$FAILURE"
+          exit 1

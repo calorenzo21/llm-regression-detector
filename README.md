@@ -17,7 +17,8 @@ suites/<suite>/*.jsonl      ┘   (40 casos x repeats)     ├─> diff ──> 
                                                          │            (ok/warn/critical) + exit code (gate de CI)
                        suites/<suite>/baseline.json ─────┘
                                      ▲
-                                     └── promote --run reports/<suite>.json (lo único que lo escribe)
+                                     └── promote --run reports/<suite>.json (lo único que lo escribe;
+                                         en un PR, lo corre el label promote-baseline)
 ```
 
 ## Quickstart
@@ -73,11 +74,14 @@ escribe `promote`:
    el Baseline describa siempre la Variant que shipea main.
 3. Commitea `baseline.json` en el mismo PR que el cambio de Variant, para revisarlos juntos.
 
-Conviene que el Baseline de email-triage salga de un Run de CI, para que el Footprint del comentario del PR
-compare latencias en el mismo hardware (en local salen ~30 s más bajas por llamada). El actual salió de un Run
-local, el que añadió el Judge, así que hasta que se re-promueva desde CI el Footprint muestra la CPU del runner
-como latencia de más; la latencia no es una Signal, y la decisión del gate no cambia. Para promover un Run de
-CI, descarga el artifact `eval-report` del job y pásale su JSON a `promote`:
+En un PR, el label `promote-baseline` hace los tres pasos en CI: promueve el Run que el gate registró para el
+commit head del PR y commitea `baseline.json` en la rama del PR (ver `promote-baseline.yml` en CI/CD).
+
+Conviene que el Baseline de email-triage salga de un Run de CI, como el que promueve el label, para que el
+Footprint del comentario del PR compare latencias en el mismo hardware (en local salen ~30 s más bajas por llamada).
+El actual salió de un Run local, el que añadió el Judge, así que hasta que se re-promueva desde CI el Footprint
+muestra la CPU del runner como latencia de más; la latencia no es una Signal, y la decisión del gate no cambia. Para
+promover a mano un Run de CI, descarga el artifact `eval-report` del job y pásale su JSON a `promote`:
 
 ```bash
 gh run download <run-id> -n eval-report -D /tmp/eval-report
@@ -305,6 +309,38 @@ un check requerido, así que el filtro va dentro del job.
   `3` con "Promotion required: add the `promote-baseline` label" y `4` como error de infraestructura.
 
 Lint, tests y el build de la imagen Docker corren aparte, en `ci.yml`, en cada PR.
+
+`.github/workflows/promote-baseline.yml`: el label `promote-baseline` en un PR promueve su último Candidate run y
+commitea el Baseline en la rama del PR, para que el cambio de Variant y su Baseline se revisen y se mergeen juntos
+(ADR-0002).
+
+- **El Run:** el que registró el gate (`eval.yml`) para el commit head del PR, en su artifact `eval-report`. Si un
+  run del gate de ese commit sigue en curso, el job lo espera; si el commit no tiene ninguno, el job corre el gate
+  él mismo (16-27 min más).
+- **La decisión:** `promote`, contra la Suite y la Variant del head. Un Run rechazado (incompleto, stale o crítico)
+  hace fallar el job, y un comentario del PR, que cada Promotion actualiza, dice por qué.
+- **El commit:** solo `baseline.json`, con un mensaje en inglés y sin trailers. Su autor es quien puso el label,
+  que así queda en el historial como quien aprobó el Baseline; lo commitea y lo empuja una GitHub App. Si la rama se
+  movió desde que se puso el label, el push se rechaza: hay que volver a ponerlo.
+- **Los checks del commit nuevo:** un push con `GITHUB_TOKEN` no dispara workflows, y el de la App sí, así que
+  `ci.yml` (y el gate, cuando corra en cada PR) corren sobre el commit de Promotion como en cualquier push
+  (ADR-0005).
+- **El label:** el job lo quita al terminar, salga como salga, para poder ponerlo otra vez tras más pushes.
+- **Forks:** no se soportan. Su token es de solo lectura y no reciben secrets, así que el job falla y lo dice.
+
+La App se configura una vez:
+
+1. Créala en <https://github.com/settings/apps/new>: cualquier nombre libre, la URL del repo como Homepage URL,
+   **Webhook > Active** desmarcado y, en *Repository permissions*, **Contents: Read and write**; instalable solo en
+   tu cuenta.
+2. Anota su **App ID**, genera una private key (se descarga un `.pem`) e instálala solo en este repo (*Install App >
+   Only select repositories*).
+3. Guarda el ID como variable y la key como secret, y borra el `.pem`:
+   ```bash
+   gh variable set PROMOTE_APP_ID --body <App ID>
+   gh secret set PROMOTE_APP_PRIVATE_KEY < <archivo>.pem
+   ```
+4. Crea el label: `gh label create promote-baseline --color 0e8a16 --description "Promote this PR's Candidate run to the Baseline"`.
 
 `.github/workflows/nightly-drift.yml`: cada noche, y a demanda con `gh workflow run nightly-drift --ref main`,
 corre `drift provider --no-history` sobre main para cada Suite de `suites/`. Ese comando vuelve a correr la Variant
