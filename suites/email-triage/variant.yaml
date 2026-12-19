@@ -7,7 +7,7 @@
 # keeps the Baseline's Variant.
 
 # Relative to this file
-prompt: prompts/classifier_v2.yaml
+prompt: prompts/classifier_v1.yaml
 # ollama, or anthropic, which needs LLM__ANTHROPIC_API_KEY and takes no parameters
 provider: ollama
 model: qwen2.5:7b
