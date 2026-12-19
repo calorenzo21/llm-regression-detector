@@ -1,0 +1,5 @@
+version: 2
+timestamp: "2026-12-19T10:00:00Z"
+system_prompt: |
+  Classify the customer support email and summarize it.
+few_shots: []
