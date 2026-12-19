@@ -307,18 +307,19 @@ uv run regression-detector promote email-triage --run /tmp/eval-report/email-tri
 
 | Workflow | Runs | What it does |
 |---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | on every pull request | lint, tests and the Docker image |
+| [`ci.yml`](.github/workflows/ci.yml) | on every pull request | lint, tests, a secret scan and the Docker image |
 | [`eval.yml`](.github/workflows/eval.yml) | on demand | the regression gate, with a sticky PR comment |
 | [`promote-baseline.yml`](.github/workflows/promote-baseline.yml) | when a PR gets the `promote-baseline` label | Promotion by label |
 | [`nightly-drift.yml`](.github/workflows/nightly-drift.yml) | every night at 03:37 UTC, and on demand | Provider drift and Promotion drift on main |
 
 CI runs every model on Ollama on the runner's CPU, so it needs no API key.
 
-### Lint, tests and image (`ci.yml`)
+### Lint, tests, secrets and image (`ci.yml`)
 
 Runs `make lint` (ruff, and the import-linter contracts below), `make typecheck` (mypy strict) and `make test` (the
-three test levels with the coverage floor, Postgres included). It builds the image, checks that it runs as a non-root
-user and holds no Suite, and runs `history` through compose against Postgres.
+three test levels with the coverage floor, Postgres included). [gitleaks](https://github.com/gitleaks/gitleaks) scans
+the pull request's commits for secrets. A fourth job builds the image, checks that it runs as a non-root user, holds no
+Suite and carries the licence, and runs `history` through compose against Postgres.
 
 ### The gate (`eval.yml`)
 
