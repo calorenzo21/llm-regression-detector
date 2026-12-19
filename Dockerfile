@@ -32,9 +32,11 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 # Then the package, installed editable as `uv sync` does everywhere: it finds
-# migrations/ beside src/
+# migrations/ beside src/. MIT asks that the licence travel with every copy, so
+# LICENSE sits at /app and in the package's metadata.
 COPY src/ src/
 COPY migrations/ migrations/
+COPY LICENSE ./
 RUN uv sync --frozen --no-dev && .venv/bin/python -m compileall -q src
 
 FROM python:3.12-slim

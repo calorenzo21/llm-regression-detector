@@ -1,5 +1,5 @@
-# Lint, tests and the Docker image on every pull request, whatever paths it
-# touches, so every check always reports. Lint and tests call the Makefile
+# Lint, tests, a secret scan and the Docker image on every pull request,
+# whatever paths it touches, so every check always reports. Lint and tests call the Makefile
 # targets, so CI runs the same commands as a local `make lint typecheck test`.
 name: ci
 
@@ -35,16 +35,41 @@ jobs:
       - name: Pytest and the coverage floor
         run: make test
 
+  secrets:
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # The linux_x64 tarball's line in the release's checksums file
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, so the scan can tell the PR's commits from its base's
+          fetch-depth: 0
+      - name: Install gitleaks, checked against the release's checksum
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: No secret in the PR's commits, merges included
+        # The checkout is GitHub's merge of the PR into its base: HEAD^1 is the
+        # base and HEAD^2 the PR's head, so the range is what the merge would add.
+        # -m shows a merge's diff too, which plain `git log -p` leaves out.
+        run: gitleaks git --redact --no-banner --log-opts="--full-history -m HEAD^1..HEAD^2" .
+
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker build -t regression-detector .
-      - name: The image runs as a non-root user and holds no Suite
+      - name: The image runs as a non-root user, holds no Suite and carries the licence
         run: |
           test "$(docker run --rm --entrypoint id regression-detector -u)" != 0
           docker run --rm --entrypoint sh regression-detector -c '! test -e /app/suites'
+          docker run --rm --entrypoint sh regression-detector -c 'test -f /app/LICENSE'
       - name: Compose applies the migrations to Postgres and reads Run history
         # history calls no LLM, so no API key is needed
         run: docker compose run --rm detector history
