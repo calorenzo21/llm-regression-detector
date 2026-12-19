@@ -4,6 +4,7 @@
 *
 !pyproject.toml
 !uv.lock
+!LICENSE
 !src/
 !migrations/
 **/__pycache__/

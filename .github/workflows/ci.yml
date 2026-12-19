@@ -41,10 +41,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker build -t regression-detector .
-      - name: The image runs as a non-root user and holds no Suite
+      - name: The image runs as a non-root user, holds no Suite and carries the licence
         run: |
           test "$(docker run --rm --entrypoint id regression-detector -u)" != 0
           docker run --rm --entrypoint sh regression-detector -c '! test -e /app/suites'
+          docker run --rm --entrypoint sh regression-detector -c 'test -f /app/LICENSE'
       - name: Compose applies the migrations to Postgres and reads Run history
         # history calls no LLM, so no API key is needed
         run: docker compose run --rm detector history
