@@ -237,7 +237,7 @@ def test_the_committed_email_triage_suite_and_variant_load():
     assert suite.thresholds == Thresholds(warning=3, critical=8, category_collapse=25)
     assert suite.promotion_drift == PromotionDriftPolicy(window=7, threshold=8)
     assert suite.scorers.judge is not None
-    # On Ollama while CI has no Anthropic key, on another model family than the Variant's
+    # On Ollama like the Variant, so a Run needs no API key, on another model family than the Variant's
     assert (suite.scorers.judge.provider, suite.scorers.judge.model) == (Provider.OLLAMA, "llama3.2:3b")
     assert variant.prompt_file == "prompts/classifier_v1.yaml"
 

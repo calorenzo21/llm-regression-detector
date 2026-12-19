@@ -24,9 +24,10 @@ scorers:
   # on every Run: the summary of the first repeat that voted for the case's
   # majority. A Judge on another model than the Variant's doesn't favour
   # answers in its own wording.
-  # On Ollama while CI has no Anthropic key: llama3.2:3b is of another family
-  # than the Variant's qwen2.5, and small enough for the runner's CPU. The
-  # default Judge, claude-sonnet-5-5 on anthropic, needs LLM__ANTHROPIC_API_KEY.
+  # On Ollama, like the Variant, so a Run needs no API key: llama3.2:3b is of
+  # another family than the Variant's qwen2.5, and small enough for the
+  # runner's CPU. A Judge that declares neither runs claude-sonnet-5-5 on
+  # anthropic, which needs LLM__ANTHROPIC_API_KEY.
   judge:
     provider: ollama
     model: llama3.2:3b
