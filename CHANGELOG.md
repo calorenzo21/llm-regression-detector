@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- The cache of the Ollama models in CI. Its save never fit on the runner's disk, and restoring the models would take
+  about as long as pulling them, ~70 s. (#84)
+
 ## [1.0.0] - 2026-12-19
 
 The first release, and the production refactor of the prototype: a layered package organized in Suites, a Baseline

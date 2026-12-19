@@ -21,9 +21,9 @@
 # Start it with
 #   gh workflow run nightly-drift --ref main
 #
-# The Ollama steps are a copy of eval.yml's, reading the models of every
-# Suite's Baseline instead of email-triage's variant.yaml. They move to a
-# shared action once eval.yml settles.
+# Ollama is set up by the action eval.yml uses too, .github/actions/ollama,
+# with the models of every Suite's Baseline instead of email-triage's
+# variant.yaml.
 name: nightly-drift
 
 on:
@@ -78,11 +78,12 @@ jobs:
       - run: uv sync
 
       - name: Read the models the Baselines' Variants and the Judges declare
+        id: models
         run: |
           # drift provider runs the Variant each baseline.json records, with
           # the Judge suite.yaml declares, so those are the models to pull. A
           # Variant or Judge on Anthropic pulls nothing.
-          uv run python - >> "$GITHUB_ENV" <<'PY'
+          uv run python - >> "$GITHUB_OUTPUT" <<'PY'
           import json
           from pathlib import Path
 
@@ -96,30 +97,13 @@ jobs:
               for declared in (variant, judge):
                   if declared.get("provider") == "ollama" and declared["model"] not in models:
                       models.append(declared["model"])
-          print(f"OLLAMA_MODELS={' '.join(models)}")
-          # The Variant's model, then the Judge's: with email-triage alone, the key eval.yml caches under
-          print(f"OLLAMA_CACHE_KEY=ollama-{'-'.join(models)}")
+          print(f"models={' '.join(models)}")
           PY
 
-      - name: Cache the Ollama models
-        uses: actions/cache@v4
-        with:
-          path: ~/.ollama/models
-          key: ${{ env.OLLAMA_CACHE_KEY }}
-          # A cache of some of the models still spares their download
-          restore-keys: ollama-
-
       - name: Install Ollama and load the models
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          ollama serve &
-          sleep 5
-          for model in $OLLAMA_MODELS; do
-            ollama pull "$model"
-            # A request without a prompt loads the model into memory, so the
-            # first call doesn't also pay for loading it from disk
-            curl -fsS --max-time 600 http://127.0.0.1:11434/api/generate -d "{\"model\": \"$model\"}"
-          done
+        uses: ./.github/actions/ollama
+        with:
+          models: ${{ steps.models.outputs.models }}
 
       - name: Check every Suite for Provider drift
         run: |
