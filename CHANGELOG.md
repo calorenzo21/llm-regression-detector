@@ -7,8 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-The production refactor of the prototype: a layered package organized in Suites, a Baseline committed to the repo
-that changes only through Promotion, and CI that gates, promotes and watches for drift.
+## [1.0.0] - 2026-12-19
+
+The first release, and the production refactor of the prototype: a layered package organized in Suites, a Baseline
+committed to the repo that changes only through Promotion, and CI that gates, promotes and watches for drift. Its
+image is on GHCR as `ghcr.io/calorenzo21/llm-regression-detector`, and #82 shows the gate blocking a degraded prompt
+on a real pull request.
 
 ### Added
 
@@ -44,13 +48,15 @@ that changes only through Promotion, and CI that gates, promotes and watches for
 - `--format json` and `--verbose` on every command. (#43)
 - A Docker image that runs as a non-root user and holds no Suite, and `compose.yaml`, which adds Postgres for Run
   history. (#51)
+- `release.yml`, which on a version tag publishes the image to GHCR for linux/amd64 and linux/arm64, tagged with the
+  version and `latest`, and creates the GitHub Release with the version's section of this file as its notes. (#83)
 - `ci.yml`, which runs lint, mypy strict, the tests with an 85% coverage floor, a gitleaks scan of the PR's commits
   for secrets and the Docker image on every PR, and a Makefile with `setup`, `lint`, `format`, `typecheck` and `test`.
   (#36, #37, #45, #51, #68)
 - The MIT licence, declared in the package's metadata and shipped in the Docker image. (#68)
 - A ruleset on `main`, kept in `.github/rulesets/protect-main.json`: a change merges only through a PR whose lint,
   tests, secrets, image and eval checks pass, with no approval required and no bypass, and `main` can't be
-  force-pushed or deleted. (#78, #79)
+  force-pushed or deleted. (#78, #79, #80)
 - Typed settings in groups (`LLM__`, `JUDGE__`, `DB__`, `SLACK__`), with LLM timeouts and concurrency, and a
   `.env.example` that explains each one. (#39, #52)
 - `scripts/compare_golden_labels.py`, which checks that a rewritten Golden dataset keeps every case's labels. (#63)
@@ -64,7 +70,8 @@ that changes only through Promotion, and CI that gates, promotes and watches for
 - A critical Gate status exits 1 instead of 2, and exit 2 now means a usage error. (#46, #47)
 - The Golden dataset and the prompts move from `data/` and `prompts/` to `suites/email-triage/`, and the Baseline from
   `baselines/baseline.json` to `suites/email-triage/baseline.json`. (#46, #47)
-- The Golden dataset, the prompts and the Judge's rubric are in English. Every case keeps its labels. (#63)
+- The Golden dataset, the prompts and the Judge's rubric are in English. Every case keeps its labels, and
+  `email-triage`'s Baseline is a Run of the English Suite on CI's runner. (#63, #70)
 - `email-triage` runs each case once: at temperature 0 its Ollama Variant gives the same answer on every repeat. (#54)
 - The regression gate in CI, `eval.yml`, runs on every PR whatever paths it touches, and on demand with
   `workflow_dispatch`. The path filter moves inside the job, so the check always reports: a PR that changes no Suite,
@@ -97,4 +104,5 @@ that changes only through Promotion, and CI that gates, promotes and watches for
 - One failing case lost the whole Run. (#57)
 - Run history ran its DDL on every connection and never closed its connections. (#42)
 
-[Unreleased]: https://github.com/calorenzo21/llm-regression-detector/commits/main
+[Unreleased]: https://github.com/calorenzo21/llm-regression-detector/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/calorenzo21/llm-regression-detector/releases/tag/v1.0.0

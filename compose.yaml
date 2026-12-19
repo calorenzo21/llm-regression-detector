@@ -13,8 +13,9 @@
 # Judge on Anthropic, comes from the shell that runs compose, or from the repo's
 # .env, which git ignores; never from this file.
 #
-# The image is built from this repo the first time and never pulled, since no
-# registry has it. After changing the code, rebuild it with `docker compose build`.
+# The image is built from this checkout the first time, rather than pulled from
+# GHCR, so it runs the code you have checked out. After changing the code,
+# rebuild it with `docker compose build`.
 
 services:
   postgres:
