@@ -63,8 +63,10 @@ that changes only through Promotion, and CI that gates, promotes and watches for
   `baselines/baseline.json` to `suites/email-triage/baseline.json`. (#46, #47)
 - The Golden dataset, the prompts and the Judge's rubric are in English. Every case keeps its labels. (#63)
 - `email-triage` runs each case once: at temperature 0 its Ollama Variant gives the same answer on every repeat. (#54)
-- The regression gate in CI, `eval.yml`, runs on demand with `workflow_dispatch` instead of on every PR, because a Run
-  takes 16-27 minutes on the runner's CPU. Its `pull_request` trigger stays in the file, commented out. (#56)
+- The regression gate in CI, `eval.yml`, runs on every PR whatever paths it touches, and on demand with
+  `workflow_dispatch`. The path filter moves inside the job, so the check always reports: a PR that changes no Suite,
+  prompt, LLM code or dependency passes with "No evaluation needed", and one that does waits 16-27 minutes for a Run
+  on the runner's CPU. (#56, #60, #78)
 - `OLLAMA_HOST` and `SLACK_WEBHOOK_URL` are now `LLM__OLLAMA_HOST` and `SLACK__WEBHOOK_URL`. (#39)
 - A Suite's files declare the models: the Variant's in `variant.yaml` and the Judge's in `suite.yaml`. Promotion
   drift's window and threshold move to `promotion_drift` in `suite.yaml`. The CLI warns when a variable it no longer
